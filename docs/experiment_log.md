@@ -452,3 +452,53 @@ Polynomial features from standardised inputs, re-standardised with training stat
 | E06 Polynomial degree 3 | 34 | 4.376 |
 | E06 Polynomial degree 5 | 125 | 4.267 |
 | E08 Ridge, degree 5 | 125 | **4.260** |
+
+---
+
+# Phase 3 — Classical machine learning
+
+## E11 — 5-fold cross-validation of polynomial degree (Step 3.1)
+
+**Script:** `scripts/cross_validation.py` · **Data:** training set only (6,698 rows), 5 folds (1,340 / 1,340 / 1,340 / 1,339 / 1,339), seed 42 · **Within each fold:** standardise → polynomial features → least squares, with the standardiser fitted on that fold's fitting rows only
+**Theory:** mathematical_foundations.md §6 · **Figure:** `reports/figures/10_cv_polynomial_degree.png`
+**First library use:** scikit-learn 1.9.1 (pinned), used only to cross-check the from-scratch implementation.
+
+![CV polynomial degree](../reports/figures/10_cv_polynomial_degree.png)
+
+**Held-out RMSE per fold (MW)**
+
+| Degree | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean | SD | SE |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 4.527 | 4.499 | 4.441 | 4.641 | 4.574 | 4.536 | 0.076 | 0.034 |
+| 2 | 4.234 | 4.219 | 4.186 | 4.286 | 4.250 | 4.235 | 0.037 | 0.017 |
+| 3 | 4.162 | 4.105 | 4.063 | 4.184 | 4.169 | 4.137 | 0.051 | 0.023 |
+| 4 | 4.098 | 4.089 | 4.057 | 4.159 | 4.113 | 4.103 | 0.037 | 0.017 |
+| **5** | 4.053 | 4.033 | 4.020 | 4.036 | 4.004 | **4.029** | 0.018 | 0.008 |
+| 6 | 4.010 | 3.995 | 3.950 | **4.322** | 4.007 | 4.057 | 0.150 | 0.067 |
+
+**Paired differences against degree 3** (δ = RMSE_d − RMSE_3 on the same fold)
+
+| Degree | Mean δ (MW) | SE of δ | \|mean\| / SE | Folds where d beats 3 |
+|---|---|---|---|---|
+| 1 | +0.3995 | 0.0157 | 25.4 | 0 of 5 |
+| 2 | +0.0983 | 0.0098 | 10.0 | 0 of 5 |
+| 4 | −0.0335 | 0.0114 | 2.9 | 5 of 5 |
+| **5** | **−0.1077** | 0.0229 | **4.7** | **5 of 5** |
+| 6 | −0.0799 | 0.0554 | 1.4 | 4 of 5 |
+
+**One-standard-error rule:** the best mean is degree 5 (4.029 ± 0.008). The simplest degree within one SE (≤ 4.037) is **degree 5** itself.
+
+**Check against scikit-learn:** `StandardScaler → PolynomialFeatures → LinearRegression` on the same folds matches the from-scratch result for every degree and fold, to within 3 × 10⁻¹².
+
+**Findings**
+1. **Q7 refuted.** The prediction was that the fold-to-fold spread for degrees 3–6 would be larger than the differences between them. It isn't. Degree 5 beats degree 3 on **every one of the 5 folds**, by 0.108 MW on average (4.7 SE). The Phase 2 differences were small but **real**.
+2. **Why the single split looked uncertain:** a single validation score has no error bar. Paired comparison on the same folds removes the fold-difficulty effect (one fold is simply harder for every model), and the SE of the difference (0.023) is much smaller than the spread of either model alone.
+3. **Degree 6 is unstable.** It's best on 4 folds but jumps to 4.322 MW on fold 4. That's the variance side of the bias–variance trade-off: with 209 features, one unlucky fold can produce a poor fit. Its SD (0.150) is 8× that of degree 5.
+4. **Degree 5 is selected** as the polynomial reference model for Phase 3. It has the lowest mean, the smallest spread, and passes the one-SE rule.
+5. **The CV RMSE for degree 5 (4.03 MW) is lower than its validation RMSE (4.27 MW).** The validation set contains the three largest cold-weather misses (−31 to −43 MW in the linear model, Step 2.4). Squared errors that large weigh heavily in a set of 1,435 rows. This is plausible but not proven: the training folds also contain unusual hours. It's a reminder that one fixed split can be easier or harder than average.
+
+**Phase 3 predictions**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ **Refuted** |

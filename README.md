@@ -40,7 +40,8 @@ ThermoPredict-AI/
     ├── gradient_descent.py   # Batch gradient descent from scratch (+ scaling study)
     ├── polynomial_regression.py  # Polynomial features, AT², degree sweep
     ├── ridge_regression.py   # Ridge (L2), bootstrap stability, VIF
-    └── lasso_regression.py   # Lasso (L1) by coordinate descent
+    ├── lasso_regression.py   # Lasso (L1) by coordinate descent
+    └── cross_validation.py   # 5-fold CV from scratch (checked vs scikit-learn)
 ```
 
 ## Getting started
@@ -59,6 +60,7 @@ python scripts/gradient_descent.py   # gradient descent, learning rates, scaling
 python scripts/polynomial_regression.py  # polynomial regression
 python scripts/ridge_regression.py   # Ridge regression + bootstrap
 python scripts/lasso_regression.py   # Lasso regression (~1.5 min)
+python scripts/cross_validation.py   # 5-fold CV of polynomial degree
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).

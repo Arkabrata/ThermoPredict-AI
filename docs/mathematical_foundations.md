@@ -444,3 +444,47 @@ This is the L1 counterpart of the orthogonality check $X^\top\mathbf r = 0$ in �
 ### 5.6 Lasso and correlated features
 
 When features are strongly correlated (AT and V; or z, z³ and z⁵ in a polynomial), Lasso tends to **keep one and drop the others**, and which one survives can change with small changes in the data. Ridge instead **shares** the weight among them. So Lasso's selected set is best read as "a sufficient set of features", not "the only features that matter".
+
+---
+
+## 6. k-fold cross-validation (Step 3.1)
+
+### 6.1 The weakness of a single split
+
+Every Phase 2 comparison used the **same 1,435 validation rows**. A validation RMSE is an *estimate* of how the model would do on new data, and it depends on which hours happened to land in that set. Two problems follow:
+1. **No error bars:** a difference of 0.05 MW might be real or might be noise in the choice of rows.
+2. **Optimism from selection:** choosing the best of many models by validation score slightly favours models that got lucky on those particular rows.
+
+### 6.2 The procedure
+
+Split the **training set** into $k$ equal parts (folds) at random. For each fold $i = 1 \dots k$:
+1. Fit the model on the other $k-1$ folds.
+2. Score it on fold $i$, which it hasn't seen.
+
+That gives $k$ scores, $s_1 \dots s_k$. Report their mean and spread:
+
+$$
+\overline{s} = \frac{1}{k}\sum_i s_i, \qquad
+\text{SD} = \sqrt{\frac{1}{k-1}\sum_i (s_i - \overline{s})^2}, \qquad
+\text{SE} \approx \frac{\text{SD}}{\sqrt{k}}
+$$
+
+Every training row is used for scoring exactly once and for fitting $k-1$ times. Here $k = 5$, so each fit uses about 5,358 rows and each score uses about 1,340. The **validation and test sets are still not touched**.
+
+**Everything learned from data must be re-learned inside each fold,** including the standardisation means and standard deviations. If the scaler is fitted on all the training rows first, the scoring fold has already influenced its own preprocessing. That's a subtle form of leakage.
+
+### 6.3 Comparing two models fairly: paired differences
+
+To compare model A with model B, use the **same folds** for both. Then the fold-to-fold variation (some folds are just harder) affects both equally. Look at the per-fold differences:
+
+$$
+\delta_i = s_i^{A} - s_i^{B}, \qquad \overline{\delta} = \frac{1}{k}\sum_i \delta_i, \qquad \text{SE}_\delta = \frac{\text{SD}(\delta)}{\sqrt{k}}
+$$
+
+$\text{SD}(\delta)$ is usually much smaller than the SD of either model's scores, because the hard-fold effect cancels. A useful rule of thumb: if $\lvert\overline{\delta}\rvert$ is less than about $2\,\text{SE}_\delta$ (and the sign of $\delta_i$ isn't consistent across folds), the data can't reliably tell the two models apart.
+
+**Caution:** the $k$ folds share training rows, so the $\delta_i$ aren't fully independent, and SE tends to be underestimated. Treat it as a guide, not a formal significance test.
+
+### 6.4 Choosing among close models: the one-standard-error rule
+
+When several models score similarly, choose the **simplest** one whose mean CV score is within one standard error of the best. This favours models that are easier to interpret and less likely to have overfitted the selection process.
