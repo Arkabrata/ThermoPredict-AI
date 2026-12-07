@@ -121,3 +121,86 @@ The hand-written `pearson_r()` gives the same r(AT, PE) as pandas: −0.948128.
 | P7 | Residual plots will show slight curvature at high AT that a linear model misses. | The flattening above about 28 °C in 1.2 |
 
 Each prediction will be marked as confirmed or refuted, with evidence, in the Phase 2 notes.
+
+---
+
+## Phase 2 — Mathematical foundations
+
+**Code:** `scripts/split_data.py`, `linear_regression.py`, `residual_analysis.py`, `gradient_descent.py`, `polynomial_regression.py`, `ridge_regression.py`, `lasso_regression.py`
+**Theory:** [mathematical_foundations.md](mathematical_foundations.md) §1–§5 · **Full results:** [experiment_log.md](experiment_log.md), E01–E10
+**Data:** train 6,698 / validation 1,435 rows (seed 42). **The test set has not been used.**
+
+Everything in Phase 2 was implemented from scratch in NumPy (no scikit-learn) and checked against an independent reference: `np.linalg.lstsq`, the normal equation, or the optimality conditions.
+
+### What was built
+
+| Step | Method | How it was checked |
+|---|---|---|
+| 2.1 | Derivation of least squares: $\theta^* = (X^\top X)^{-1}X^\top y$ | Worked example by hand, confirmed in NumPy |
+| 2.2 | Reproducible 70/15/15 split, metric functions, mean baseline | Every row used once; leakage from duplicate pairs counted |
+| 2.3 | Normal equation | Matches `lstsq` to 3 × 10⁻⁹; $X^\top r \approx 0$ |
+| 2.4 | Residual diagnostics | — |
+| 2.5 | Batch gradient descent with standardisation | Matches the normal equation to 10⁻⁶; divergence just above the predicted α_max |
+| 2.6 | Polynomial features (degree 1–6) | Feature counts match $\binom{p+d}{d} - 1$ |
+| 2.7 | Ridge (closed form), VIF, bootstrap | Spread ÷ √VIF is nearly constant across inputs, as theory predicts |
+| 2.8 | Lasso by coordinate descent | KKT conditions hold to 10⁻⁷ (10⁻⁵ at the two smallest λ) |
+
+### Verdicts on the Phase 1 predictions
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| P1 | Mean baseline RMSE ≈ 17 MW | 16.99 MW on validation | ✅ on validation; test pending |
+| P2 | AT alone: R² ≈ 0.90, RMSE 5–6 MW | R² 0.892, RMSE 5.59 MW | ✅ |
+| P3 | Four inputs beat AT alone, but modestly | 5.59 → 4.74 MW (−15 %) | ✅ |
+| P4 | RH weight is negative | −0.159 MW/% | ✅ |
+| P5 | AP weight is small | +0.3 MW per std | ✅ |
+| P6 | AT and V weights are least stable | Bootstrap spread follows VIF (AT 6.0, V 4.0) | ✅, but practically small (±2 %) |
+| P7 | Straight line misses curvature at high AT | U-shaped residuals; +5.8 MW above 32 °C | ✅ |
+
+All seven were confirmed. The Phase 1 analysis, done before any model was fitted, correctly predicted the structure the models then found.
+
+### Main findings
+
+1. **Temperature dominates.** With the others held fixed, each 1 °C rise costs about 2 MW (≈ 14.9 MW per standard deviation of AT). V, RH and AP are corrections of about 2.9, 2.3 and 0.3 MW per standard deviation.
+2. **The relationship is convex in AT.** A single AT² term (E05) removed most of the residual pattern and cut validation RMSE from 4.74 to 4.54 MW. That's the biggest gain from any single change after adding the inputs themselves.
+3. **More flexibility gives shrinking returns.** Polynomial degree 2 → 5 improves validation RMSE by 0.21 MW using about 8× as many parameters. The train/validation gap widens steadily, the early sign of overfitting.
+4. **Regularisation didn't improve accuracy** (Ridge and Lasso each gained < 0.01 MW). With 6,698 rows, the limiting factor was **bias** (missing curvature), not **variance**. It was still useful as a diagnostic: it showed the weights are stable and that a few terms carry nearly all the predictive power.
+5. **Domain knowledge beat automatic selection at small model sizes.** E05 (5 hand-picked terms) scored 4.535 MW; Lasso's 6-term model scored 4.634 MW.
+6. **There's an error floor.** A few cold hours fall 30–43 MW below every model's prediction. Conditions suggest about 480 MW, but actual output was about 436–449 MW, consistent with the plant not being at full load. No model using only AT, V, AP and RH can predict these, so they limit the achievable RMSE.
+7. **Standardisation is essential for iterative training.** It reduced the condition number from 4.4 × 10¹⁰ to 23.8; without it, gradient descent stalls. The same will apply to neural networks in Phase 4.
+8. **Strong regularisation can bring back misleading relationships.** At large λ, Ridge weights move toward the raw correlations, and RH's sign flips back to positive (the Simpson's paradox from Phase 1).
+
+### Validation leaderboard at the end of Phase 2
+
+| Model | Terms | Val RMSE (MW) | Val R² |
+|---|---|---|---|
+| E01 Mean baseline | 0 | 16.990 | −0.001 |
+| E02 Linear, AT only | 1 | 5.587 | 0.892 |
+| E03 Linear, 4 inputs | 4 | 4.739 | 0.922 |
+| E05 Linear + AT² | 5 | 4.535 | 0.929 |
+| E06 Polynomial d = 3 | 34 | 4.376 | 0.934 |
+| E06 Polynomial d = 5 | 125 | 4.267 | 0.937 |
+| E08 Ridge, d = 5 | 125 | **4.260** | — |
+
+**Choice of degree is still open.** Differences of less than 0.1 MW between degrees 3–6 come from a single validation split and could reflect which hours landed in it. This will be revisited with k-fold cross-validation in Phase 3.
+
+### Limitations of Phase 2
+
+- **One random split:** every comparison uses the same 1,435 validation rows, and small differences aren't tested for significance.
+- **Hyperparameters were chosen on validation:** degree and λ were selected by validation RMSE, so the best validation scores are slightly optimistic. The untouched test set is what corrects for this.
+- **Two Lasso fits didn't fully converge** (E10, smallest λ values). Their scores are within 0.01 MW of converged neighbours, so the conclusions are unaffected.
+- **Heavy-tailed residuals** make RMSE sensitive to a few hours. MAE is reported alongside for that reason.
+
+### Predictions for Phase 3 (recorded before any Phase 3 model is fitted)
+
+| # | Prediction | Basis |
+|---|---|---|
+| Q1 | A **single decision tree** (depth tuned on validation) will **not** beat the degree-5 polynomial (4.26 MW). | A tree predicts in steps, so a smooth, mostly linear AT effect needs many splits to approximate. |
+| Q2 | **Random Forest and gradient boosting (XGBoost)** will **beat 4.26 MW** on validation. | Ensembles capture interactions and local structure automatically and average away the step artefacts of a single tree. |
+| Q3 | Tree ensembles will show a **much larger train/validation gap** than the polynomial models (train RMSE far below validation). | Trees can almost memorise the training rows. |
+| Q4 | **Every Phase 3 model will still miss the three cold-weather hours** (row_id 7664, 3383, 7398) by more than 25 MW. | The plant was probably not at full load; nothing in the four inputs reveals that. |
+| Q5 | Tree-based feature importance will rank **AT first and V second**. | Phase 1 correlations, and the Lasso entry order (E09) |
+| Q6 | **SVR with an RBF kernel**, on standardised inputs, will be competitive with the degree-5 polynomial (within ±0.2 MW). | Both are smooth, flexible function classes. |
+| Q7 | Under **5-fold cross-validation** on the training set, the **spread across folds** for polynomial degrees 3–6 will be **larger than the differences between them**, so a lower degree will be defensible. | Differences on a single split were < 0.1 MW. |
+
+Each prediction will be marked as confirmed or refuted in the Phase 3 notes.

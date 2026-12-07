@@ -377,3 +377,70 @@ $$
 $$
 
 and $R_j^2$ is the R² from regressing input $j$ on the other inputs. VIF = 1 means input $j$ is uncorrelated with the others. VIF = 5 means its weight's variance is 5× larger than it would be with no collinearity.
+
+---
+
+## 5. Lasso regression: L1 regularisation (Step 2.8)
+
+### 5.1 The penalised loss
+
+$$
+J_{\text{lasso}}(\boldsymbol\theta) = \frac{1}{2n}\lVert\mathbf y - X\boldsymbol\theta\rVert^2 \;+\; \lambda\sum_{j=1}^{p}\lvert w_j\rvert
+$$
+
+- It's the same idea as Ridge, but the penalty uses **absolute values** instead of squares.
+- The factor $\tfrac{1}{2n}$ (instead of $\tfrac{1}{n}$) is the usual convention for Lasso and makes the update formula below cleaner. So λ values here are **not** on the same scale as Ridge's λ.
+- As before, the bias is not penalised and the inputs are standardised.
+
+### 5.2 Why L1 gives exact zeros
+
+- **Ridge:** the penalty $w^2$ has slope $2w$, which becomes negligible as $w \to 0$. The pull toward zero fades just before reaching it, so Ridge shrinks weights but almost never makes them exactly 0.
+- **Lasso:** the penalty $\lvert w\rvert$ has slope $\pm 1$ **however small $w$ is**. The pull toward zero never weakens. If a feature's benefit to the fit is smaller than λ, its weight is driven **exactly to 0**, and that feature is removed from the model.
+
+So Lasso does **feature selection** and shrinkage at the same time.
+
+### 5.3 No closed form: coordinate descent
+
+$\lvert w\rvert$ has a corner at 0 and can't be differentiated there, so there's no normal equation to solve. Instead, minimise **one weight at a time**, holding the others fixed.
+
+Assume the columns are standardised so that $\frac{1}{n}\sum_i z_{ij}^2 = 1$, and $y$ is centred (so $b = \bar y$). For weight $j$, define the **partial residual** (the residual with feature $j$'s own contribution added back):
+
+$$
+\rho_j = \frac{1}{n}\,\mathbf z_j^\top\!\left(\mathbf r + \mathbf z_j w_j\right), \qquad \mathbf r = \mathbf y - \bar y - Z\mathbf w
+$$
+
+Minimising over $w_j$ alone gives the **soft-thresholding** rule:
+
+$$
+\boxed{w_j \leftarrow S(\rho_j, \lambda) = \operatorname{sign}(\rho_j)\,\max\!\left(\lvert\rho_j\rvert - \lambda,\ 0\right)}
+$$
+
+In words: work out how strongly feature $j$ explains what's still unexplained ($\rho_j$). If that's weaker than λ, set its weight to 0. Otherwise, keep it but reduce it by λ.
+
+**Algorithm**
+1. Start with $\mathbf w = 0$, $\mathbf r = \mathbf y - \bar y$.
+2. For each $j$: compute $\rho_j$, set the new $w_j = S(\rho_j,\lambda)$, and update $\mathbf r \leftarrow \mathbf r - \mathbf z_j(w_j^{\text{new}} - w_j^{\text{old}})$.
+3. Repeat full sweeps until no weight changes by more than a tolerance.
+
+The objective is convex, so this converges to the global minimum.
+
+### 5.4 The largest useful λ
+
+At $\mathbf w = 0$, $\rho_j = \frac{1}{n}\mathbf z_j^\top(\mathbf y - \bar y)$. Every weight stays at 0 when $\lambda \ge \lambda_{\max} = \max_j \lvert\rho_j\rvert$. With standardised inputs, $\rho_j$ is the covariance of $z_j$ with $y$, so **the first feature to enter as λ decreases is the one most correlated with PE**.
+
+A **path** of λ values is solved from $\lambda_{\max}$ downward, starting each fit from the previous solution ("warm start"), which makes each fit fast.
+
+### 5.5 Checking the answer: optimality (KKT) conditions
+
+At the Lasso minimum, with $\mathbf r$ the final residual:
+
+| Case | Condition |
+|---|---|
+| $w_j \ne 0$ | $\frac{1}{n}\mathbf z_j^\top\mathbf r = \lambda\,\operatorname{sign}(w_j)$ |
+| $w_j = 0$ | $\left\lvert\frac{1}{n}\mathbf z_j^\top\mathbf r\right\rvert \le \lambda$ |
+
+This is the L1 counterpart of the orthogonality check $X^\top\mathbf r = 0$ in §1.8 (which is the λ = 0 case). The largest violation is reported as the correctness check.
+
+### 5.6 Lasso and correlated features
+
+When features are strongly correlated (AT and V; or z, z³ and z⁵ in a polynomial), Lasso tends to **keep one and drop the others**, and which one survives can change with small changes in the data. Ridge instead **shares** the weight among them. So Lasso's selected set is best read as "a sufficient set of features", not "the only features that matter".

@@ -39,7 +39,8 @@ ThermoPredict-AI/
     ├── residual_analysis.py  # Residual diagnostics for the linear model
     ├── gradient_descent.py   # Batch gradient descent from scratch (+ scaling study)
     ├── polynomial_regression.py  # Polynomial features, AT², degree sweep
-    └── ridge_regression.py   # Ridge (L2), bootstrap stability, VIF
+    ├── ridge_regression.py   # Ridge (L2), bootstrap stability, VIF
+    └── lasso_regression.py   # Lasso (L1) by coordinate descent
 ```
 
 ## Getting started
@@ -57,6 +58,7 @@ python scripts/residual_analysis.py  # residual diagnostics
 python scripts/gradient_descent.py   # gradient descent, learning rates, scaling
 python scripts/polynomial_regression.py  # polynomial regression
 python scripts/ridge_regression.py   # Ridge regression + bootstrap
+python scripts/lasso_regression.py   # Lasso regression (~1.5 min)
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
@@ -68,5 +70,18 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
 - [x] Save raw data to `data/raw/` and validate it
 - [x] Problem statement and data decisions documented
 - [x] Exploratory data analysis ([findings](docs/research_notes.md))
-- [ ] Baseline linear regression
-- [ ] Try stronger models and compare metrics (MAE, RMSE, R²)
+- [x] **Phase 2 — Mathematical foundations** ([summary](docs/research_notes.md#phase-2--mathematical-foundations), [maths](docs/mathematical_foundations.md), [results](docs/experiment_log.md))
+  - [x] Train/validation/test split (seed 42) and mean baseline
+  - [x] Linear regression from scratch (normal equation)
+  - [x] Residual analysis
+  - [x] Gradient descent from scratch, with standardisation
+  - [x] Polynomial regression
+  - [x] Ridge (L2) with bootstrap stability analysis
+  - [x] Lasso (L1) by coordinate descent
+- [ ] **Phase 3 — Classical ML:** decision tree, Random Forest, XGBoost, SVR, k-fold cross-validation
+- [ ] **Phase 4 — Neural networks:** ANN from scratch (NumPy), then PyTorch
+- [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
+- [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
+- [ ] **Phase 7 — Technical report** and the single final test-set evaluation
+
+**Current best (validation):** Ridge on degree-5 polynomial features, RMSE 4.260 MW (mean baseline: 16.990 MW).

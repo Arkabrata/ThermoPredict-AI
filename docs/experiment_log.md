@@ -377,3 +377,78 @@ Polynomial features built from standardised inputs (Step 2.6), then **re-standar
 2. **Overfitting at these sizes is mild.** With 6,698 training rows and at most 210 parameters, least squares isn't badly overfitting. The widening train/validation gap seen in E06 is real but small, and Ridge can't recover much from it.
 3. **Degree still matters far more than λ:** going from d = 1 to d = 5 is worth about 0.47 MW; tuning λ is worth less than 0.01 MW.
 4. **Conclusion for this dataset:** regularisation is a safeguard, not a source of accuracy. Its value here is diagnostic: it confirmed that the weights are stable (E07) and that the polynomial models aren't fitting mostly noise (E08).
+
+---
+
+## E09 — Lasso, four-input linear model (Step 2.8)
+
+**Script:** `scripts/lasso_regression.py` · **Solver:** coordinate descent with soft-thresholding, warm-started along 40 λ values from λ_max down to 10⁻⁴·λ_max · **Tolerance:** max weight change < 10⁻⁷ per sweep, at most 5,000 sweeps
+**Theory:** mathematical_foundations.md §5 · **Figure:** `reports/figures/09_lasso_regression.png`
+
+![Lasso regression](../reports/figures/09_lasso_regression.png)
+
+λ_max = 16.2383, equal in size to the covariance of z_AT with PE (−16.2383), as §5.4 predicts.
+
+**Order in which features enter as λ decreases:** AT (λ = 12.82) → V (6.31) → AP (1.21) → RH (0.95).
+
+| λ | Non-zero | Val RMSE | w_AT | w_V | w_AP | w_RH | KKT violation |
+|---|---|---|---|---|---|---|---|
+| 16.24 | 0 | 16.990 | 0 | 0 | 0 | 0 | 0 |
+| 4.99 | 2 | 7.201 | −10.051 | −1.421 | 0 | 0 | 6.8 × 10⁻⁸ |
+| 1.53 | 2 | 5.344 | −11.923 | −3.293 | 0 | 0 | 5.7 × 10⁻⁸ |
+| 0.470 | 4 | 4.835 | −13.591 | −3.235 | +0.222 | −1.240 | 6.5 × 10⁻⁸ |
+| 0.144 | 4 | 4.746 | −14.470 | −3.030 | +0.267 | −1.982 | 7.6 × 10⁻⁸ |
+| 0.0136 | 4 | **4.7385** | −14.822 | −2.947 | +0.285 | −2.279 | 6.7 × 10⁻⁸ |
+| 0.0016 | 4 | 4.7387 | −14.854 | −2.940 | +0.286 | −2.307 | 7.5 × 10⁻⁸ |
+| least squares | 4 | 4.7388 | −14.859 | −2.939 | +0.286 | −2.310 | — |
+
+**Findings**
+1. **The implementation is verified:** the KKT conditions hold to within 10⁻⁷, and as λ → 0 the weights converge to the least-squares solution.
+2. **The entry order is a ranking of usefulness:** AT first (the strongest correlation with PE), then V. A two-input model (AT + V, λ = 1.53) already reaches 5.34 MW, better than AT alone (E02, 5.59).
+3. **AP enters before RH** even though RH's partial effect is larger in the final model. Lasso enters whichever feature best explains the *current* residual at each λ, so the order depends on what's already in the model.
+4. **No accuracy gain:** the best Lasso (4.7385) equals least squares (4.7388). With 4 inputs and 6,698 rows, nothing needs removing.
+
+## E10 — Lasso, degree-5 polynomial (125 candidate terms) (Step 2.8)
+
+Polynomial features from standardised inputs, re-standardised with training statistics. Same path settings as E09. The path took 92 s.
+
+| λ | Non-zero terms | Train RMSE | Val RMSE | KKT violation | Sweeps |
+|---|---|---|---|---|---|
+| 16.24 | 1* | 17.110 | 16.990 | 1 × 10⁻¹⁴ | 1 |
+| 3.937 | 2 | 6.404 | 6.488 | 5 × 10⁻⁸ | 45 |
+| 0.954 | 4 | 4.711 | 4.912 | 6 × 10⁻⁸ | 45 |
+| 0.470 | 6 | 4.415 | 4.634 | 7 × 10⁻⁸ | 69 |
+| 0.231 | 13 | 4.285 | 4.524 | 8 × 10⁻⁸ | 57 |
+| 0.114 | 26 | 4.186 | 4.428 | 7 × 10⁻⁸ | 176 |
+| 0.0561 | 30 | 4.122 | 4.361 | 8 × 10⁻⁸ | 447 |
+| 0.0276 | 47 | 4.075 | 4.326 | 7 × 10⁻⁸ | 1,783 |
+| 0.0136 | 54 | 4.038 | 4.299 | 1 × 10⁻⁷ | 734 |
+| 0.0067 | 73 | 4.008 | 4.289 | 1 × 10⁻⁷ | 2,427 |
+| 0.0033 | 88 | 3.972 | 4.277 | **1 × 10⁻⁵** | 5,000 (cap) |
+| 0.0016 | 101 | 3.953 | **4.269** | **7 × 10⁻⁵** | 5,000 (cap) |
+
+\*At λ = λ_max exactly, the first weight is at the threshold, so the count shows 1 while the fit is still the mean.
+
+- **Best validation:** 4.269 MW with 101 of 125 terms (λ = 0.0016). Least-squares degree 5 (E06) gave 4.267, and Ridge (E08) 4.260.
+- **Sparsest model within 1 % of the best:** **4.304 MW with 51 terms** (λ = 0.0172).
+- The 10 largest weights in that 51-term model (MW per 1 std of the term): AT −13.45, V −3.95, **AT² +1.95**, RH −1.75, AP +1.55, AP² −1.17, AT·V² −1.15, AT²·V·AP −0.88, AT⁵ +0.86, AT·V⁴ +0.80. The other 41 terms each have |weight| < 0.75 MW.
+
+**Findings**
+1. **Convergence slows sharply as λ shrinks.** With strongly correlated polynomial columns (cond(X) about 5,000), each coordinate update undoes part of another's. The last two λ values reached the 5,000-sweep cap, with KKT violations of 1–7 × 10⁻⁵ (under 5 % of λ). Those fits are close to optimal but not exact; their validation scores are within 0.01 MW of the converged neighbours.
+2. **The terms the data needs first are the physically sensible ones:** AT, V, AT², RH, AP. The first 6 terms already reach 4.63 MW.
+3. **A hand-picked model can beat automatic selection.** E05 (4 inputs + AT², 5 terms, chosen from the residual analysis in Step 2.4) scores **4.535 MW**. Lasso's 6-term model scores **4.634 MW**. Part of the gap is Lasso's shrinkage: at large λ it shrinks the weights it keeps, which costs accuracy. Domain knowledge got there with fewer terms.
+4. **Beyond about 30 terms, the selected high-order terms aren't interpretable** (e.g. AT²·V·AP, AT·V⁴). With highly correlated candidates, Lasso keeps one of each similar group fairly arbitrarily (§5.6). They improve validation RMSE by only about 0.06 MW in total.
+5. **Regularisation summary for Phase 2:** neither Ridge nor Lasso improves accuracy meaningfully on this dataset (each < 0.01 MW). Their value here was diagnostic: they showed the weights are stable, that a few terms carry nearly all the predictive power, and how much the remaining terms are worth.
+
+**Validation leaderboard (Phase 2)**
+
+| Model | Terms | Val RMSE (MW) |
+|---|---|---|
+| E01 Mean baseline | 0 | 16.990 |
+| E02 Linear, AT only | 1 | 5.587 |
+| E03/E04 Linear, 4 inputs (normal eq. = gradient descent) | 4 | 4.739 |
+| E05 Linear + AT² | 5 | 4.535 |
+| E10 Lasso, degree 5, sparse | 51 | 4.304 |
+| E06 Polynomial degree 3 | 34 | 4.376 |
+| E06 Polynomial degree 5 | 125 | 4.267 |
+| E08 Ridge, degree 5 | 125 | **4.260** |
