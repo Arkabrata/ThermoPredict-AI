@@ -664,3 +664,100 @@ Val RMSE without these 3 hours: forest **2.972**, polynomial 3.828.
 | Q4 | All models miss the 3 cold hours by > 25 MW | RF −48, −42, −36 MW | ✅ Confirmed so far |
 | Q5 | Importance: AT first, V second | Impurity and permutation both rank AT > V > AP > RH | ✅ Confirmed |
 | Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |
+
+## E14 — Gradient boosting and XGBoost (Step 3.4)
+
+**Script:** `scripts/gradient_boosting.py` (about 9 minutes, mostly the XGBoost grid) · **Boosting:** from scratch (residual fitting with scikit-learn trees), checked against `GradientBoostingRegressor` · **XGBoost:** 3.4.1 (pinned), tuned with `xgboost.cv` on the **same 5 folds as E11**, up to 5,000 rounds, early stopping after 200 rounds without improvement
+**Theory:** mathematical_foundations.md §9 · **Figure:** `reports/figures/14_gradient_boosting.png`
+
+![Gradient boosting](../reports/figures/14_gradient_boosting.png)
+
+**From scratch vs scikit-learn (fitted on train, scored on validation)**
+
+| Trees | η | Depth | Ours | scikit-learn | Max \|prediction difference\| |
+|---|---|---|---|---|---|
+| 50 | 0.1 | 3 | 4.2397 | 4.2397 | 3 × 10⁻¹³ |
+| 200 | 0.1 | 3 | 3.9593 | 3.9601 | 1.0 MW |
+| 200 | 0.3 | 4 | 3.5007 | 3.5008 | 3.0 MW |
+
+Traced for the 200-tree, η = 0.1 case: the two are identical for the first 105 trees (training predictions agree to 6 × 10⁻¹³). Tree 106 differs at one node of **4 rows**, where RH ≤ 35.67 (ours) and AP ≤ 1006.575 (scikit-learn) give **the same partition and the same gain** (17.4911). It's the same exact-tie effect found in E12. Every later tree is then fitted to slightly different residuals.
+
+**Learning curves (fit on folds 2–5, scored on fold 1; depth-4 trees, from scratch)**
+
+| η | Best held-out RMSE | At tree | After 1,500 trees: train / held-out |
+|---|---|---|---|
+| 1.0 | 4.171 | 47 | 0.008 / 4.501 |
+| 0.3 | 3.286 | 657 | 0.273 / 3.323 |
+| 0.1 | **3.228** | 1,169 | 1.162 / 3.241 |
+
+**XGBoost tuning (5-fold CV RMSE, MW; rounds chosen by early stopping)**
+
+| max_depth | η = 0.03, subsample 0.8 | η = 0.03, 1.0 | η = 0.1, 0.8 | η = 0.1, 1.0 |
+|---|---|---|---|---|
+| 3 | 3.259 (5000*) | 3.302 (5000*) | 3.245 (3109) | 3.238 (2687) |
+| 4 | 3.150 (5000*) | 3.197 (5000*) | 3.171 (1708) | 3.186 (1574) |
+| **6** | **3.085 (2306)** | 3.143 (2144) | 3.145 (832) | 3.139 (730) |
+| 8 | 3.112 (1634) | 3.186 (1669) | 3.158 (384) | 3.178 (547) |
+
+\*Hit the 5,000-round limit while still improving slightly. These four settings might score a little lower with more rounds; the chosen depth-6 setting stopped well before the limit.
+
+**Chosen XGBoost:** max_depth 6, η 0.03, subsample 0.8, 2,306 trees. The number of rounds was picked on the same folds it's scored on, so the CV figure is slightly optimistic; the validation score below has no such bias.
+
+| Model | Train RMSE | CV RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|---|
+| **XGBoost** | 0.926 | **3.085** | **3.422** | 2.165 | 0.9594 |
+| Random Forest | 1.187 | 3.331 | 3.544 | 2.343 | 0.9565 |
+| Polynomial, degree 5 | 3.921 | 4.029 | 4.267 | 3.113 | 0.9369 |
+
+Paired CV differences (same folds): XGBoost − Random Forest **−0.246 MW** (SE 0.024, better on 5/5 folds). XGBoost − polynomial **−0.944 MW** (SE 0.036, 5/5 folds).
+
+**Feature importance (XGBoost)**
+
+| Feature | Total-gain share | Permutation: val RMSE increase |
+|---|---|---|
+| AT | 89.7 % | 17.05 ± 0.24 MW |
+| V | 6.6 % | 3.52 ± 0.11 MW |
+| AP | 2.1 % | 1.10 ± 0.04 MW |
+| RH | 1.6 % | 0.86 ± 0.04 MW |
+
+**The three cold-weather hours (validation)**
+
+| row_id | AT | Actual | XGBoost | Error | RF | Error |
+|---|---|---|---|---|---|---|
+| 7664 | 7.14 | 435.58 | 483.67 | −48.09 | 483.77 | −48.19 |
+| 3383 | 6.22 | 443.73 | 486.06 | −42.33 | 485.57 | −41.84 |
+| 7398 | 7.06 | 448.97 | 485.02 | −36.05 | 485.13 | −36.16 |
+
+Val RMSE without these 3 hours: XGBoost **2.821**, RF 2.972.
+
+**Findings**
+1. **Q2 confirmed for XGBoost**, and it's the new best: CV 3.085, val 3.422. It beats the Random Forest by 0.25 MW and the polynomial by 0.94 MW, on every fold.
+2. **The learning rate matters a lot.** With η = 1.0 (each tree fixes the whole remaining error), the held-out error is lowest after 47 trees (4.17) and then rises while training error goes to 0: classic overfitting. With η = 0.1, it reaches 3.23 and is still almost flat after 1,500 trees. Small steps let many trees each contribute a little, so no single tree fits the noise.
+3. **Boosting needs early stopping; a forest doesn't.** Compare the η = 1.0 curve with the forest's OOB curve in E13, which never rises.
+4. **The optimum is moderately deep trees (depth 6)** with a small learning rate and row subsampling. Subsampling 0.8 helped in 5 of the 8 depth/η combinations, consistent with its variance-reducing role (§9.4).
+5. **Q3 confirmed:** train RMSE 0.93 vs CV 3.09.
+6. **Q4 confirmed:** XGBoost misses the three cold hours by 36–48 MW, almost exactly as much as the Random Forest and the polynomial. **Three very different model families agree on these predictions to within about 2 MW**, which strongly suggests that something outside the four inputs (most plausibly part-load operation) explains these hours. It isn't a modelling failure.
+7. **Q5 confirmed:** AT, then V, on both measures.
+8. **Feature importance depends on the model.** V gets 32 % of the impurity share in the Random Forest but only 6.6 % of the gain in XGBoost. The forest's max_features = 2 often forces trees to split on V when AT isn't available; XGBoost uses AT whenever it helps most. Permutation importance on held-out data is more comparable across models: V costs 4.6 MW (RF) and 3.5 MW (XGBoost) when shuffled.
+
+**Cross-validated leaderboard (same 5 folds for every model)**
+
+| Model | CV RMSE | Val RMSE |
+|---|---|---|
+| Linear, 4 inputs | 4.536 | 4.739 |
+| Single tree (depth 7) | 4.210 | 4.330 |
+| Polynomial degree 5 | 4.029 | 4.267 |
+| Random Forest | 3.331 | 3.544 |
+| **XGBoost** | **3.085** | **3.422** |
+
+**Phase 3 predictions**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| Q1 | A single tree won't beat the degree-5 polynomial | +0.181 MW in CV, worse on 5/5 folds | ✅ Confirmed |
+| Q2 | RF / XGBoost will beat 4.26 MW | RF val 3.544; XGBoost val 3.422 | ✅ Confirmed |
+| Q3 | Tree ensembles show a much larger train/val gap | RF 1.19 vs 3.33; XGBoost 0.93 vs 3.09 | ✅ Confirmed |
+| Q4 | All models miss the 3 cold hours by > 25 MW | Polynomial, RF and XGBoost: 34–48 MW | ✅ Confirmed so far |
+| Q5 | Importance: AT first, V second | RF and XGBoost, both measures | ✅ Confirmed |
+| Q6 | SVR within ±0.2 MW of the polynomial | — | ⏳ Step 3.5 |
+| Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |

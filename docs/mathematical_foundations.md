@@ -603,3 +603,76 @@ So each tree never sees about 37 % of the training rows. For each row, average t
 2. **Permutation importance:** take held-out data and **shuffle one feature's column**, breaking its link to PE while leaving the others intact. Then measure how much the error increases. A large increase means the model relies on that feature. It's computed on held-out data, so it reflects what the model actually needs to predict well.
 
 With correlated features (AT and V), both measures can understate a feature, because the model can partly substitute the other.
+
+---
+
+## 9. Gradient boosting and XGBoost (Step 3.4)
+
+### 9.1 A different way to combine trees
+
+| | Random Forest (§8) | Gradient boosting |
+|---|---|---|
+| Trees | Deep, grown **independently** | **Small** (depth 2–8), grown **one after another** |
+| Each tree learns | The whole target, from a bootstrap sample | The **errors left by the trees before it** |
+| Combination | Average | Sum, each tree scaled down |
+| Mainly reduces | Variance | Bias |
+
+### 9.2 The algorithm (squared-error loss)
+
+1. Start with a constant: $F_0(\mathbf x) = \bar y$.
+2. For $m = 1, \dots, M$:
+   - compute the **residuals** $r_i = y_i - F_{m-1}(\mathbf x_i)$;
+   - fit a small regression tree $h_m$ to the residuals (inputs $\mathbf x_i$, targets $r_i$);
+   - update $F_m(\mathbf x) = F_{m-1}(\mathbf x) + \eta\, h_m(\mathbf x)$.
+3. The prediction is $F_M(\mathbf x) = \bar y + \eta\sum_{m=1}^{M} h_m(\mathbf x)$.
+
+Each tree corrects what's still wrong. $\eta$ (the **learning rate**, between 0 and 1) means each tree fixes only part of the remaining error.
+
+### 9.3 Why it's called *gradient* boosting
+
+For the loss $L = \frac{1}{2}\sum_i (y_i - F(\mathbf x_i))^2$, the derivative with respect to the prediction for row $i$ is
+
+$$
+\frac{\partial L}{\partial F(\mathbf x_i)} = -(y_i - F(\mathbf x_i)) = -r_i
+$$
+
+So the residuals are exactly the **negative gradient**, and fitting a tree to them and taking a step of size $\eta$ is **gradient descent**, as in §2. The difference is that each step moves the **predictions** (by adding a function) instead of moving weights $\boldsymbol\theta$. For other loss functions, the same recipe fits trees to the negative gradient of that loss.
+
+### 9.4 Controlling overfitting
+
+Unlike a Random Forest, boosting **does** overfit if it runs too long: later trees start fitting noise in the residuals.
+
+- **Learning rate $\eta$:** smaller steps need more trees but generalise better. This is called shrinkage.
+- **Number of trees $M$:** chosen by watching held-out error and stopping once it stops improving (**early stopping**).
+- **Tree depth:** depth $d$ allows interactions among up to $d$ features. Depth 1 ("stumps") gives a purely additive model.
+- **Row subsampling:** fitting each tree on a random fraction of rows adds randomness that reduces variance (stochastic gradient boosting).
+
+### 9.5 What XGBoost adds
+
+XGBoost is an efficient, regularised implementation of gradient boosting.
+
+**A regularised objective.** For a tree with $T$ leaves and leaf values $w_1 \dots w_T$:
+
+$$
+\text{Obj} = \sum_i L\big(y_i, F_{m-1}(\mathbf x_i) + h_m(\mathbf x_i)\big) + \gamma T + \tfrac{1}{2}\lambda\sum_{t=1}^{T} w_t^2
+$$
+
+There's a cost per leaf ($\gamma$) and a Ridge-style penalty on leaf values ($\lambda$).
+
+**A second-order (Newton) step.** Expand the loss to second order. Let $g_i$ be the gradient and $h_i$ the second derivative for row $i$, and let $G_t, H_t$ be their sums over the rows in leaf $t$. The best value for each leaf is
+
+$$
+w_t^* = -\frac{G_t}{H_t + \lambda}
+$$
+
+For squared error, $g_i = F(\mathbf x_i) - y_i$ and $h_i = 1$, so $w_t^* = \dfrac{\sum_{i \in t} r_i}{n_t + \lambda}$: the leaf's **mean residual, shrunk toward zero** by $\lambda$. With $\lambda = 0$ it's plain gradient boosting.
+
+**A split gain that includes the penalty.** A split is made only if
+
+$$
+\text{Gain} = \frac{1}{2}\left[\frac{G_L^2}{H_L+\lambda} + \frac{G_R^2}{H_R+\lambda} - \frac{(G_L+G_R)^2}{H_L+H_R+\lambda}\right] - \gamma \;>\; 0
+$$
+
+For squared error with $\lambda = \gamma = 0$, this is exactly the SSE reduction from §7.2.
+
+**Speed:** XGBoost groups feature values into histogram bins and uses multiple CPU cores. It also supports column subsampling.
