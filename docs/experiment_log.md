@@ -173,3 +173,68 @@ The train/validation gap is small (4.53 vs 4.74 MW): with 5 parameters and 6,698
 - Adding an **AT² term** (polynomial regression) should remove most of the U shape.
 - The large cold-weather misses are unlikely to be fixed by any model using only these four inputs. They mark a floor on the achievable error.
 - Because the residuals aren't normal, standard-error formulas that assume normality would be unreliable. Use resampling (bootstrap) for coefficient uncertainty (P6).
+
+---
+
+## E04 — Linear regression by batch gradient descent (Step 2.5)
+
+**Script:** `scripts/gradient_descent.py` · **Fit on:** train · **Start:** θ = 0 · **Stop:** ‖∇J‖ < 10⁻⁸ or 10,000 iterations
+**Theory:** mathematical_foundations.md §2 · **Figure:** `reports/figures/06_gradient_descent_loss.png`
+
+![Gradient descent loss curves](../reports/figures/06_gradient_descent_loss.png)
+
+**Standardiser** (from the training set only)
+
+| Input | Mean | Std |
+|---|---|---|
+| AT | 19.645 | 7.463 |
+| V | 54.282 | 12.758 |
+| AP | 1013.230 | 5.979 |
+| RH | 73.325 | 14.510 |
+
+**Shape of the loss bowl** ($H = \frac{2}{n}X^\top X$, with bias column)
+
+| Inputs | λ_min | λ_max | κ = λ_max/λ_min | α_max = 2/λ_max |
+|---|---|---|---|---|
+| Raw | 4.69 × 10⁻⁵ | 2.07 × 10⁶ | **4.4 × 10¹⁰** | 9.7 × 10⁻⁷ |
+| Standardised | 0.204 | 4.871 | **23.8** | 0.411 |
+
+**Learning rate sweep, standardised inputs**
+
+| α | Iterations | Final training MSE | Status |
+|---|---|---|---|
+| 0.01 | 9,371 | 20.557663 | converged |
+| 0.1 | 930 | 20.557663 | converged |
+| 0.205 (= 1/λ_max) | **449** | 20.557663 | converged |
+| 0.421 (> α_max) | 225 | 1.1 × 10¹² | **diverged** |
+
+The exact minimum MSE from the normal equation is 20.557663.
+
+**Parameters (α = 0.205), converted to raw units**
+
+| | β (per 1 std) | w (raw units) | Normal equation (E03) | \|difference\| |
+|---|---|---|---|---|
+| b | 454.4080 | 469.1679 | 469.1679 | 1.1 × 10⁻⁶ |
+| AT | −14.8587 | −1.9910 | −1.9910 | 4.8 × 10⁻⁹ |
+| V | −2.9385 | −0.2303 | −0.2303 | 2.1 × 10⁻⁹ |
+| AP | +0.2864 | +0.0479 | +0.0479 | 1.1 × 10⁻⁹ |
+| RH | −2.3104 | −0.1592 | −0.1592 | 8.0 × 10⁻¹⁰ |
+
+**Validation:** RMSE 4.739, MAE 3.649, R² 0.9222. This is identical to E03, as it should be, because both reach the same θ.
+
+**Raw (unscaled) inputs, α = 1/λ_max = 4.83 × 10⁻⁷, 10,000 iterations**
+
+| | b | w_AT | w_V | w_AP | w_RH |
+|---|---|---|---|---|---|
+| Gradient descent, raw | 0.0003 | −0.4681 | −0.6644 | **+0.4808** | **+0.1706** |
+| Exact | 469.1679 | −1.9910 | −0.2303 | +0.0479 | −0.1592 |
+
+Final training MSE: 45.896 (the minimum is 20.558). Validation RMSE: 6.748, worse than the AT-only model (E02). At this rate, an estimated ~6 × 10¹¹ iterations would be needed to converge.
+
+**Findings**
+1. **Gradient descent reaches the exact least-squares solution:** every parameter matches the normal equation to within 10⁻⁶. The implementation is verified.
+2. **The learning-rate limit matches the theory:** α = 0.421 is just above the predicted α_max = 0.411, and it diverges. α = 1/λ_max converges fastest.
+3. **Standardising reduces κ about 2 billion-fold** (from 4.4 × 10¹⁰ to 23.8). Without it, gradient descent stalls after 10,000 iterations.
+4. **On raw inputs, AP takes over the job of the bias:** b stays near 0 while w_AP ≈ 0.48 (≈ 487 MW ÷ 1013 mbar). The AP column and the bias column are almost parallel, which is exactly the near-singularity described in §2.4. **The stalled model even gets RH's sign wrong**, so an unconverged model can produce misleading coefficients.
+5. **β on standardised inputs directly gives the "effect of a 1-std change"** (−14.86, −2.94, +0.29, −2.31 MW). This matches the hand calculation in E03.
+6. **β₀ = 454.408 = the training mean of PE.** With centred inputs, the intercept is the average output.

@@ -180,3 +180,74 @@ Checks:
 - **Matches the one-input formula from Step 1.4:** slope = cov/var = 3/2 = 1.5 ✓
 
 The one-input formula `cov(x, y) / var(x)` used in Phase 1 is this normal equation specialised to a single feature.
+
+---
+
+## 2. Gradient descent (Step 2.5)
+
+### 2.1 Why use an iterative method when a formula exists?
+
+The normal equation needs $X^\top X$ to be solvable in one step. That works here, with only 5 parameters. It **doesn't** work for:
+- models with no closed-form solution: Lasso, logistic regression, and **every neural network** (Phase 4);
+- problems with millions of parameters, where forming and solving $X^\top X$ is too expensive.
+
+Gradient descent works for all of them. Linear regression is the ideal place to learn it, because we already know the exact answer to check against.
+
+### 2.2 The idea
+
+The gradient $\nabla J$ points in the direction where the loss rises fastest. Step the opposite way and repeat:
+
+$$
+\boxed{\boldsymbol\theta^{(k+1)} = \boldsymbol\theta^{(k)} - \alpha\,\nabla J(\boldsymbol\theta^{(k)})}
+\qquad\text{with}\qquad
+\nabla J = -\frac{2}{n}X^\top(\mathbf y - X\boldsymbol\theta)
+$$
+
+- $\alpha$ is the **learning rate** (step size).
+- The gradient is exactly the one derived in §1.5.
+- Because $J$ is a convex bowl (§1.7), every downhill path leads to the same minimum, **if** the step size is right.
+
+### 2.3 How large can the step be?
+
+For this quadratic loss, the curvature is the Hessian $H = \frac{2}{n}X^\top X$, which is the same in every position. Let $\lambda_{\max}$ and $\lambda_{\min}$ be its largest and smallest eigenvalues (the steepest and flattest curvature of the bowl).
+
+- **Stability:** gradient descent converges only if $\alpha < 2/\lambda_{\max}$. A larger step overshoots across the steep direction, a little further each time, and **diverges**.
+- **Speed:** the flattest direction shrinks by a factor of about $(1 - \alpha\lambda_{\min})$ per step. With the largest safe $\alpha \approx 1/\lambda_{\max}$, the number of steps needed grows with the **condition number**
+
+$$
+\kappa = \frac{\lambda_{\max}}{\lambda_{\min}}
+$$
+
+  A round bowl ($\kappa \approx 1$) converges in a few steps. A long, narrow valley ($\kappa$ huge) needs a vast number of steps: the step size is limited by the steep walls, while progress along the floor is tiny.
+
+### 2.4 Why the raw features give a terrible bowl
+
+The diagonal of $\frac{1}{n}X^\top X$ contains the **mean square** of each column. For AP that's about $1013^2 \approx 10^6$; for the bias column it's 1. The bowl is about a million times steeper in the AP direction than in others. Also, AP's values sit far from zero (around 1013 but varying by only ±6), so the AP column and the bias column are almost parallel. That makes $\lambda_{\min}$ tiny. The result is an astronomically large $\kappa$.
+
+### 2.5 The fix: standardisation
+
+Rescale each input to mean 0 and standard deviation 1:
+
+$$
+z_{ij} = \frac{x_{ij} - \mu_j}{\sigma_j}
+$$
+
+- $\mu_j$ and $\sigma_j$ come from the **training set only**, and the same values are applied to the validation and test sets. Otherwise information from those sets leaks into training.
+- With every column centred and equally scaled, $\frac{1}{n}Z^\top Z$ (plus the bias) is close to the **correlation matrix**. Its condition number depends only on how correlated the inputs are (AT–V r = 0.84), not on their units.
+
+### 2.6 Converting back to original units
+
+Gradient descent on standardised inputs learns $\widehat{PE} = \beta_0 + \sum_j \beta_j z_j$. Substituting $z_j = (x_j - \mu_j)/\sigma_j$:
+
+$$
+\widehat{PE} = \underbrace{\Big(\beta_0 - \sum_j \beta_j \frac{\mu_j}{\sigma_j}\Big)}_{b}
++ \sum_j \underbrace{\frac{\beta_j}{\sigma_j}}_{w_j} x_j
+$$
+
+So $w_j = \beta_j/\sigma_j$ and $b = \beta_0 - \sum_j \beta_j\mu_j/\sigma_j$. These must match the normal-equation solution (E03). That's the correctness check.
+
+**Bonus:** $\beta_j$ is directly the **effect of a one-standard-deviation change** in input $j$, which is the comparison made by hand in E03.
+
+### 2.7 When to stop
+
+Stop when the gradient is almost zero ($\lVert\nabla J\rVert < 10^{-8}$) or when a maximum number of iterations is reached. Record the loss at every iteration to get the **loss curve**, the main diagnostic for any iterative training, including neural networks in Phase 4.
