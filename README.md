@@ -42,7 +42,8 @@ ThermoPredict-AI/
     ├── ridge_regression.py   # Ridge (L2), bootstrap stability, VIF
     ├── lasso_regression.py   # Lasso (L1) by coordinate descent
     ├── cross_validation.py   # 5-fold CV from scratch (checked vs scikit-learn)
-    └── decision_tree.py      # Regression tree from scratch + depth by CV
+    ├── decision_tree.py      # Regression tree from scratch + depth by CV
+    └── random_forest.py      # Bagging from scratch + Random Forest tuned by CV
 ```
 
 ## Getting started
@@ -63,6 +64,7 @@ python scripts/ridge_regression.py   # Ridge regression + bootstrap
 python scripts/lasso_regression.py   # Lasso regression (~1.5 min)
 python scripts/cross_validation.py   # 5-fold CV of polynomial degree
 python scripts/decision_tree.py      # regression trees
+python scripts/random_forest.py      # bagging + Random Forest (~1 min)
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
@@ -88,4 +90,4 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
-**Current best (validation):** Ridge on degree-5 polynomial features, RMSE 4.260 MW (mean baseline: 16.990 MW).
+**Current best (validation):** Random Forest (300 trees, max_features = 2), RMSE 3.544 MW; CV RMSE 3.331 MW (mean baseline: 16.990 MW).

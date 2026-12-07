@@ -561,3 +561,45 @@ Depth (or minimum leaf size) is the hyperparameter, chosen by cross-validation.
 ### 7.6 Feature importance
 
 For each feature, add up the SSE reduction $\Delta$ from every split that uses it, and divide by the total over all features. That gives the share of the tree's error reduction each feature is responsible for. It's measured on **training** data and tends to favour features with many possible split points. It's a description of the tree, not proof of a physical effect.
+
+---
+
+## 8. Bagging and Random Forests (Step 3.3)
+
+### 8.1 Averaging noisy models
+
+A deep tree has **low bias** (it can follow almost any shape) but **high variance** (Step 3.2: its predictions change a lot with the training sample). Averaging many such trees keeps the low bias and reduces the variance.
+
+Suppose each of $B$ trees has prediction variance $\sigma^2$, and any two trees' predictions have correlation $\rho$. The variance of their average is
+
+$$
+\operatorname{Var}\!\left(\frac{1}{B}\sum_{b=1}^{B}\hat f_b(\mathbf x)\right) = \rho\,\sigma^2 + \frac{1-\rho}{B}\,\sigma^2
+$$
+
+- The second term **shrinks as $B$ grows**, so more trees always help (or at worst don't hurt). A forest does **not** overfit by adding trees.
+- The first term, $\rho\sigma^2$, **doesn't** shrink. If the trees are highly correlated (they all make the same mistakes), averaging helps little. **Reducing $\rho$ is the key.**
+
+### 8.2 Bagging (bootstrap aggregating)
+
+To get different trees from one dataset, train each tree on a **bootstrap sample**: $n$ rows drawn with replacement (the same idea as Step 2.7). Each tree sees a slightly different dataset, so it grows differently. The forest predicts the **average** of the trees.
+
+### 8.3 Random Forest: decorrelating the trees
+
+With plain bagging, every tree is free to split on the strongest feature first. Here that's AT, so all the trees start alike and stay correlated. A **Random Forest** adds one more rule: **at each split, only a random subset of `max_features` features may be considered.** Sometimes AT isn't available, so the tree has to use V, AP or RH. That makes the trees more different from one another (lower $\rho$), at the cost of each tree being slightly worse (higher $\sigma^2$ and bias). With 4 features, `max_features` can be 1, 2, 3 or 4; the value 4 is plain bagging.
+
+### 8.4 Out-of-bag (OOB) error: a free validation estimate
+
+The chance that a particular row is **not** drawn in a bootstrap sample of size $n$ is
+
+$$
+\left(1 - \tfrac{1}{n}\right)^n \approx e^{-1} \approx 0.368
+$$
+
+So each tree never sees about 37 % of the training rows. For each row, average the predictions of only the trees that didn't train on it. Scoring those predictions gives the **OOB error**, an honest estimate of performance on new data that needs no separate validation set.
+
+### 8.5 Feature importance: two kinds
+
+1. **Impurity-based (mean decrease in SSE):** the §7.6 measure, averaged over all trees. It's computed on **training** data and tends to favour features with many distinct values.
+2. **Permutation importance:** take held-out data and **shuffle one feature's column**, breaking its link to PE while leaving the others intact. Then measure how much the error increases. A large increase means the model relies on that feature. It's computed on held-out data, so it reflects what the model actually needs to predict well.
+
+With correlated features (AT and V), both measures can understate a feature, because the model can partly substitute the other.

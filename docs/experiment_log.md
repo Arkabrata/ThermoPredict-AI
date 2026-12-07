@@ -577,3 +577,90 @@ Paired CV difference, depth-7 tree − polynomial: **+0.181 MW** (SE 0.055). The
 |---|---|---|---|
 | Q1 | A single tree won't beat the degree-5 polynomial | Depth 7: +0.181 MW in CV, worse on 5/5 folds; val 4.330 vs 4.267 | ✅ Confirmed |
 | Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |
+
+## E13 — Bagging and Random Forest (Step 3.3)
+
+**Script:** `scripts/random_forest.py` (about 1 minute) · **Bagging:** from scratch (bootstrap + scikit-learn trees + averaging + OOB bookkeeping) · **Random Forest:** `sklearn.ensemble.RandomForestRegressor`, 300 trees, seed 42, tuned by 5-fold CV on the **same folds as E11**
+**Theory:** mathematical_foundations.md §8 · **Figure:** `reports/figures/13_random_forest.png`
+
+![Random Forest](../reports/figures/13_random_forest.png)
+
+**Bagging from scratch (300 fully grown trees)**
+
+| Quantity | Value |
+|---|---|
+| Share of rows left out of each bootstrap | 0.368 (theory: 1/e = 0.368) |
+| OOB RMSE after 1 / 10 / 50 / 100 / 300 trees | 4.872 / 3.964 / 3.436 / 3.387 / **3.343** |
+| Val RMSE: one deep tree → bag of 300 | 4.881 → **3.641** |
+| scikit-learn bagging (`max_features` = all), same settings | OOB 3.343, val 3.641 |
+
+The from-scratch and scikit-learn bags use different random draws, so exact agreement isn't expected. Agreement to 3 decimals shows that 300 trees make the result stable.
+
+**Average correlation between individual trees' validation errors (ρ in §8.1):** bagging 0.518, Random Forest with 2 features per split 0.483.
+
+**Tuning (5-fold CV RMSE, MW; SE ≈ 0.03 throughout)**
+
+| max_features \ min_samples_leaf | 1 | 2 | 5 | 10 |
+|---|---|---|---|---|
+| 1 | 3.426 | 3.524 | 3.745 | 3.966 |
+| **2** | **3.331** | 3.370 | 3.530 | 3.687 |
+| 3 | 3.397 | 3.421 | 3.549 | 3.690 |
+| 4 (bagging) | 3.438 | 3.456 | 3.575 | 3.712 |
+
+**Chosen forest:** max_features = 2, min_samples_leaf = 1, 300 trees.
+
+| Model | Train RMSE | OOB RMSE | CV RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|---|---|
+| **Random Forest** | 1.187 | 3.238 | **3.331** | **3.544** | 2.343 | 0.9565 |
+| Polynomial, degree 5 | 3.921 | — | 4.029 | 4.267 | 3.113 | 0.9369 |
+
+Paired CV difference, forest − polynomial: **−0.698 MW** (SE 0.031). The forest is better on **5 of 5 folds**.
+
+**Feature importance (chosen forest)**
+
+| Feature | Impurity share (train) | Permutation: val RMSE increase when shuffled |
+|---|---|---|
+| AT | 60.0 % | 13.67 ± 0.22 MW |
+| V | 32.4 % | 4.55 ± 0.13 MW |
+| AP | 5.6 % | 0.93 ± 0.06 MW |
+| RH | 2.1 % | 0.73 ± 0.04 MW |
+
+**The three cold-weather hours (validation set)**
+
+| row_id | AT | Actual | Forest | Error | Polynomial | Error |
+|---|---|---|---|---|---|---|
+| 7664 | 7.14 | 435.58 | 483.77 | **−48.19** | 482.67 | −47.09 |
+| 3383 | 6.22 | 443.73 | 485.57 | **−41.84** | 485.87 | −42.14 |
+| 7398 | 7.06 | 448.97 | 485.13 | **−36.16** | 482.92 | −33.95 |
+
+Val RMSE without these 3 hours: forest **2.972**, polynomial 3.828.
+
+**Findings**
+1. **Q2 confirmed, by a wide margin.** The Random Forest cuts CV RMSE by 0.70 MW (17 %) compared with the best polynomial, on every fold (22 SE). That's the largest improvement since adding AT² in Phase 2.
+2. **Averaging turns a weak model into a strong one.** One deep tree scores 4.88 MW on validation; the average of 300 scores 3.64. Most of the gain comes in the first ~50 trees, after which the OOB curve flattens. That's the $\rho\sigma^2$ floor from §8.1: adding trees can't remove the error that all trees share.
+3. **Q3 confirmed:** train RMSE 1.19 vs CV 3.33, a gap of 2.1 MW (the polynomial's gap is 0.1). **A large train/CV gap doesn't by itself mean a bad model:** the forest nearly memorises the training rows, yet it still generalises better than anything before it. Only held-out error can judge generalisation.
+4. **Random feature subsets help, modestly.** max_features = 2 beats plain bagging (3.331 vs 3.438). The error correlation between trees drops only from 0.52 to 0.48, because AT is so dominant that most trees still find it within a couple of splits. max_features = 1 is too restrictive: each tree becomes too weak.
+5. **Q4 confirmed.** The three cold-weather hours are missed by 36–48 MW by **both** the forest and the polynomial: about 480 MW predicted, 436–449 MW delivered. No model using these four inputs can see whatever reduced the output. On the other 1,432 validation hours, the forest's RMSE is 2.97 MW.
+6. **Q5 confirmed:** AT first and V second on both importance measures. Shuffling AT raises validation RMSE by 13.7 MW; shuffling V by 4.6 MW.
+7. **V matters more to the forest than to the single tree** (impurity share 32 % vs 7.7 %; 4.6 MW by permutation). One possible reason, not proven: V takes a small number of common values (the stripes in Step 1.2, which may correspond to condenser operating states), and trees can model such region-like structure directly, while a smooth polynomial can't.
+
+**Validation leaderboard (all models so far)**
+
+| Model | CV RMSE | Val RMSE |
+|---|---|---|
+| Mean baseline | — | 16.990 |
+| Linear, 4 inputs | 4.536 | 4.739 |
+| Single tree (depth 7) | 4.210 | 4.330 |
+| Polynomial degree 5 | 4.029 | 4.267 |
+| **Random Forest** | **3.331** | **3.544** |
+
+**Phase 3 predictions**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| Q1 | A single tree won't beat the degree-5 polynomial | +0.181 MW in CV, worse on 5/5 folds | ✅ Confirmed |
+| Q2 | RF / XGBoost will beat 4.26 MW | RF: val 3.544, CV 3.331 (−0.70 MW vs polynomial, 5/5 folds) | ✅ Confirmed for RF (XGBoost pending) |
+| Q3 | Tree ensembles show a much larger train/val gap | RF train 1.19 vs CV 3.33 (polynomial gap 0.11) | ✅ Confirmed |
+| Q4 | All models miss the 3 cold hours by > 25 MW | RF −48, −42, −36 MW | ✅ Confirmed so far |
+| Q5 | Importance: AT first, V second | Impurity and permutation both rank AT > V > AP > RH | ✅ Confirmed |
+| Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |
