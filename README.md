@@ -34,7 +34,9 @@ ThermoPredict-AI/
     ├── download_dataset.py   # Fetches the UCI dataset → data/raw/ccpp.csv
     ├── inspect_dataset.py    # Read-only validation of the raw data
     ├── eda.py                # Phase 1 exploratory analysis → reports/figures/
-    └── split_data.py         # 70/15/15 split (seed 42) + mean baseline
+    ├── split_data.py         # 70/15/15 split (seed 42) + mean baseline
+    ├── linear_regression.py  # Normal-equation linear regression from scratch
+    └── residual_analysis.py  # Residual diagnostics for the linear model
 ```
 
 ## Getting started
@@ -47,6 +49,8 @@ python scripts/download_dataset.py   # saves data/raw/ccpp.csv
 python scripts/inspect_dataset.py    # validates the raw data
 python scripts/eda.py                # Phase 1 analysis and figures
 python scripts/split_data.py         # train/val/test split + mean baseline
+python scripts/linear_regression.py  # linear regression (normal equation)
+python scripts/residual_analysis.py  # residual diagnostics
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
