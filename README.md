@@ -37,7 +37,9 @@ ThermoPredict-AI/
     ├── split_data.py         # 70/15/15 split (seed 42) + mean baseline
     ├── linear_regression.py  # Normal-equation linear regression from scratch
     ├── residual_analysis.py  # Residual diagnostics for the linear model
-    └── gradient_descent.py   # Batch gradient descent from scratch (+ scaling study)
+    ├── gradient_descent.py   # Batch gradient descent from scratch (+ scaling study)
+    ├── polynomial_regression.py  # Polynomial features, AT², degree sweep
+    └── ridge_regression.py   # Ridge (L2), bootstrap stability, VIF
 ```
 
 ## Getting started
@@ -53,6 +55,8 @@ python scripts/split_data.py         # train/val/test split + mean baseline
 python scripts/linear_regression.py  # linear regression (normal equation)
 python scripts/residual_analysis.py  # residual diagnostics
 python scripts/gradient_descent.py   # gradient descent, learning rates, scaling
+python scripts/polynomial_regression.py  # polynomial regression
+python scripts/ridge_regression.py   # Ridge regression + bootstrap
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).

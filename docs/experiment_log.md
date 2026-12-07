@@ -110,7 +110,7 @@ The train/validation gap is small (4.53 vs 4.74 MW): with 5 parameters and 6,698
 | P3 | All four beat AT alone, but only modestly | RMSE 5.59 → 4.74 MW (−15 %); R² 0.892 → 0.922 | ✅ Confirmed |
 | P4 | RH coefficient is negative | w_RH = −0.159 MW/% (−1.6 MW per +10 % RH; Step 1.4 band slopes: −0.5 to −2.3) | ✅ Confirmed |
 | P5 | AP coefficient is small | w_AP = +0.048 MW/mbar, about 0.3 MW per std (raw 5–95 % difference was +28.6 MW) | ✅ Confirmed |
-| P6 | AT and V coefficients are the least stable | Not yet tested | ⏳ Step 2.x |
+| P6 | AT and V coefficients are the least stable | Bootstrap std (MW per 1 std): AT 0.144, V 0.111, RH 0.073, AP 0.064 — same order as VIF (see E07) | ✅ Confirmed (practically small) |
 | P7 | Residuals curve at high AT | U-shaped residuals vs AT; +5.77 MW mean residual above 32 °C (see E03 residual analysis) | ✅ Confirmed |
 
 ### E03 residual analysis (Step 2.4)
@@ -238,3 +238,142 @@ Final training MSE: 45.896 (the minimum is 20.558). Validation RMSE: 6.748, wors
 4. **On raw inputs, AP takes over the job of the bias:** b stays near 0 while w_AP ≈ 0.48 (≈ 487 MW ÷ 1013 mbar). The AP column and the bias column are almost parallel, which is exactly the near-singularity described in §2.4. **The stalled model even gets RH's sign wrong**, so an unconverged model can produce misleading coefficients.
 5. **β on standardised inputs directly gives the "effect of a 1-std change"** (−14.86, −2.94, +0.29, −2.31 MW). This matches the hand calculation in E03.
 6. **β₀ = 454.408 = the training mean of PE.** With centred inputs, the intercept is the average output.
+
+---
+
+## E05 — Linear + AT² (Step 2.6)
+
+**Script:** `scripts/polynomial_regression.py` · **Inputs:** standardised with training statistics, then AT² = z_AT² added · **Solver:** `np.linalg.lstsq` · **Parameters:** 6
+**Theory:** mathematical_foundations.md §3 · **Figure:** `reports/figures/07_polynomial_regression.png`
+
+![Polynomial regression](../reports/figures/07_polynomial_regression.png)
+
+Correlation of z_AT with z_AT² is **−0.132**; raw AT with AT² is **+0.983**. Centring before squaring removes almost all of the collinearity (§3.3).
+
+| Parameter (standardised) | Value (MW) |
+|---|---|
+| b | 452.8444 |
+| z_AT | −13.6223 |
+| z_V | −3.6455 |
+| z_AP | +0.5107 |
+| z_RH | −1.7128 |
+| z_AT² | **+1.5637** (positive = convex, bending upward, as Step 2.4 predicted) |
+
+| Model | Train RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|
+| E03 linear | 4.534 | 4.739 | 3.649 | 0.9222 |
+| **E05 linear + AT²** | 4.301 | **4.535** | 3.478 | 0.9287 |
+
+**Mean validation residual by AT band (MW)**
+
+| AT band (°C) | E03 linear | E05 + AT² |
+|---|---|---|
+| 0–8 | +1.07 | −1.61 |
+| 8–12 | +0.85 | +0.10 |
+| 12–16 | −0.69 | −0.08 |
+| 16–20 | −1.30 | +0.08 |
+| 20–24 | −1.20 | −0.02 |
+| 24–28 | −0.74 | −0.49 |
+| 28–32 | +1.22 | −0.25 |
+| 32–40 | +5.77 | +2.20 |
+
+**Findings**
+- One extra parameter removes the U shape in the 8–32 °C range: every band is now within ±0.5 MW. The remaining bias is at the extremes. The 32–40 °C band (31 hours) is still under-predicted by 2.2 MW. The 0–8 °C band (97 hours) turned negative, plausibly pulled down by the three large cold-weather misses from Step 2.4 (−31 to −43 MW), which a smooth curve can't follow.
+
+---
+
+## E06 — Full polynomial, degree sweep (Step 2.6)
+
+All powers and interactions of the 4 standardised inputs up to degree d. Fitted on train, compared on validation.
+
+| d | Features | Parameters | cond(X) | Train RMSE | Val RMSE | Val MAE | Val R² | Val − train gap |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 4 | 5 | 4.9 | 4.534 | 4.739 | 3.649 | 0.9222 | 0.205 |
+| 2 | 14 | 15 | 25 | 4.225 | 4.473 | 3.402 | 0.9307 | 0.248 |
+| 3 | 34 | 35 | 110 | 4.111 | 4.376 | 3.278 | 0.9336 | 0.265 |
+| 4 | 69 | 70 | 587 | 4.041 | 4.322 | 3.211 | 0.9353 | 0.281 |
+| **5** | 125 | 126 | 5,080 | 3.921 | **4.267** | 3.113 | 0.9369 | 0.346 |
+| 6 | 209 | 210 | 56,500 | 3.839 | 4.273 | 3.099 | 0.9367 | 0.434 |
+
+**Degree-2 coefficients (standardised, MW), largest first:** AT −13.505, V −3.828, RH −1.777, **AT·V +1.207**, AT² +0.797, **AT·RH −0.762**, AP +0.678, RH² −0.430, AP·RH −0.389, AP² −0.319, V² −0.207, V·AP +0.160, V·RH +0.100, AT·AP +0.043.
+
+**Findings**
+1. **Training error falls with every added degree,** as it must (§3.4). Validation error falls more and more slowly, reaches its lowest at d = 5, and rises slightly at d = 6.
+2. **The gap between validation and training error widens steadily** (0.21 → 0.43 MW). That's the onset of overfitting: the extra flexibility is increasingly spent fitting the noise in the training sample.
+3. **The gains shrink:** d1→d2 −0.27 MW, d2→d3 −0.10, d3→d4 −0.05, d4→d5 −0.06, d5→d6 +0.01. From d = 3 on, each step improves by less than 0.1 MW. Differences that small could come from which hours happened to land in the validation set. A single split can't separate them reliably; cross-validation can (Phase 3).
+4. **Parsimony:** d = 5 has 126 parameters and is only 0.11 MW better than d = 3 (35 parameters). When the gain is this small, the simpler model is usually preferred: it's easier to interpret, more stable, and less likely to have overfit the validation set. **No final choice of degree yet.** It will be revisited with cross-validation and regularisation (Ridge/Lasso).
+5. **Interactions mean something physically:**
+   - **AT·V (+1.21):** temperature and vacuum each lower output, but together they lower it **less** than the sum of their separate effects. Their influence overlaps; they're strongly correlated, after all.
+   - **AT·RH (−0.76):** the humidity penalty grows at higher temperatures. That roughly matches Step 1.4, where the band slopes were steeper in the 16–28 °C bands than in 8–16 °C.
+6. **Numerical conditioning gets worse with degree:** cond(X) goes from 4.9 to 56,500. That's why `lstsq` (SVD) is used rather than forming $X^\top X$, which would square these numbers.
+
+**Validation leaderboard so far**
+
+| Model | Parameters | Val RMSE (MW) |
+|---|---|---|
+| E01 Mean baseline | 1 | 16.990 |
+| E02 Linear, AT only | 2 | 5.587 |
+| E03 Linear, 4 inputs | 5 | 4.739 |
+| E05 Linear + AT² | 6 | 4.535 |
+| E06 Polynomial d = 2 | 15 | 4.473 |
+| E06 Polynomial d = 3 | 35 | 4.376 |
+| E06 Polynomial d = 5 | 126 | 4.267 |
+
+---
+
+## E07 — Coefficient stability and Ridge, four-input linear model (Step 2.7)
+
+**Script:** `scripts/ridge_regression.py` · **Inputs:** standardised (training statistics) · **Bootstrap:** 1,000 resamples of the training rows, seed 42
+**Theory:** mathematical_foundations.md §4 · **Figure:** `reports/figures/08_ridge_regression.png`
+
+![Ridge regression](../reports/figures/08_ridge_regression.png)
+
+**Variance inflation factors and bootstrap spread of the least-squares weights (MW per 1 std)**
+
+| Input | VIF | √VIF | Estimate | Bootstrap std | 95 % bootstrap interval | std / √VIF |
+|---|---|---|---|---|---|---|
+| AT | 5.98 | 2.45 | −14.859 | **0.1442** | [−15.129, −14.565] | 0.0589 |
+| V | 3.99 | 2.00 | −2.939 | **0.1109** | [−3.145, −2.724] | 0.0555 |
+| RH | 1.70 | 1.30 | −2.310 | 0.0726 | [−2.453, −2.164] | 0.0557 |
+| AP | 1.43 | 1.20 | +0.286 | 0.0642 | [+0.159, +0.416] | 0.0536 |
+
+Bootstrap correlation between the AT and V weights: **−0.830**.
+
+**Ridge path (four-input model)**
+
+| λ | Val RMSE | β_AT | β_V | β_AP | β_RH |
+|---|---|---|---|---|---|
+| 0 (least squares) | 4.7388 | −14.859 | −2.939 | +0.286 | −2.310 |
+| 10⁻³ | 4.7376 | −14.778 | −2.988 | +0.303 | −2.282 |
+| 10⁻² | **4.7370** | −14.116 | −3.385 | +0.444 | −2.043 |
+| 10⁻¹ | 5.0075 | −10.590 | −5.147 | +1.236 | −0.711 |
+| 1 | 7.5284 | −5.382 | −4.599 | +2.012 | **+1.062** |
+| 10 | 14.2045 | −1.327 | −1.213 | +0.683 | +0.500 |
+
+**Bootstrap std, least squares → Ridge (λ = 0.1):** AT 0.144 → 0.096, V 0.111 → 0.071, AP 0.064 → 0.061, RH 0.073 → 0.059. The mean AT weight is shrunk from −14.86 to −10.59.
+
+**Findings**
+1. **P6 confirmed.** The AT and V weights vary most across resamples, and the ordering AT > V > RH > AP matches the VIF ordering exactly. Dividing each spread by √VIF gives almost the same number for every input (0.054–0.059): the theory (§4.6) predicts this, and the data agrees closely.
+2. **But the instability is small in practice.** The AT weight's 95 % interval spans about ±2 % of its value. With 6,698 rows, even a VIF of 6 leaves the weights well determined. P6 is right about the direction of the effect, but the effect is modest.
+3. **The AT and V weights trade off against each other** (bootstrap correlation −0.83). When a resample attributes more of the loss to AT, it attributes less to V. That's exactly the poorly determined "AT up, V down" direction from §4.4.
+4. **Ridge reduces variance by adding bias.** At λ = 0.1 the weight spread drops by about a third, but the weights are pulled far from their least-squares values and validation RMSE rises from 4.74 to 5.01 MW. Here, the added bias costs more than the variance reduction saves.
+5. **Strong shrinkage brings back the Simpson's paradox.** As λ grows, the Ridge weights head toward the direction of the *raw* correlations ($Z^\top\mathbf y$). At λ = 1, RH turns **positive** (+1.06) and AP grows, matching the misleading one-at-a-time correlations from Step 1.3. Heavy regularisation throws away the "holding the others fixed" information that multivariable regression provides.
+6. **For this model, Ridge offers essentially nothing:** the best λ (10⁻²) improves validation RMSE by 0.002 MW.
+
+## E08 — Ridge on polynomial models (Step 2.7)
+
+Polynomial features built from standardised inputs (Step 2.6), then **re-standardised** (training statistics) so the penalty treats every feature equally. λ chosen from 33 values (10⁻⁷ to 10¹) on validation.
+
+| Degree | Parameters | Least squares val RMSE | Best λ | Ridge val RMSE | Ridge train RMSE |
+|---|---|---|---|---|---|
+| 1 | 5 | 4.739 | 5.6 × 10⁻³ | 4.735 | 4.538 |
+| 2 | 15 | 4.473 | 5.6 × 10⁻³ | 4.467 | 4.228 |
+| 3 | 35 | 4.376 | 1.0 × 10⁻³ | 4.376 | 4.112 |
+| 5 | 126 | 4.267 | 1.0 × 10⁻⁴ | **4.260** | 3.929 |
+| 6 | 210 | 4.273 | 1.8 × 10⁻⁵ | 4.265 | 3.846 |
+
+**Findings**
+1. **Ridge improves every degree by less than 0.01 MW.** The best λ is small in every case, and validation error only rises from λ ≈ 10⁻² upward.
+2. **Overfitting at these sizes is mild.** With 6,698 training rows and at most 210 parameters, least squares isn't badly overfitting. The widening train/validation gap seen in E06 is real but small, and Ridge can't recover much from it.
+3. **Degree still matters far more than λ:** going from d = 1 to d = 5 is worth about 0.47 MW; tuning λ is worth less than 0.01 MW.
+4. **Conclusion for this dataset:** regularisation is a safeguard, not a source of accuracy. Its value here is diagnostic: it confirmed that the weights are stable (E07) and that the polynomial models aren't fitting mostly noise (E08).

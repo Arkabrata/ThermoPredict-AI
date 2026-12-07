@@ -251,3 +251,129 @@ So $w_j = \beta_j/\sigma_j$ and $b = \beta_0 - \sum_j \beta_j\mu_j/\sigma_j$. Th
 ### 2.7 When to stop
 
 Stop when the gradient is almost zero ($\lVert\nabla J\rVert < 10^{-8}$) or when a maximum number of iterations is reached. Record the loss at every iteration to get the **loss curve**, the main diagnostic for any iterative training, including neural networks in Phase 4.
+
+---
+
+## 3. Polynomial regression (Step 2.6)
+
+### 3.1 A curve from a "linear" model
+
+The residuals in Step 2.4 showed that the AT–PE relationship bends. A straight line can't bend, but a parabola can:
+
+$$
+\widehat{PE} = b + w_1 AT + w_2 AT^2 + \dots
+$$
+
+Treat $AT^2$ as **just another column** of $X$. The model stays **linear in the parameters $\boldsymbol\theta$**. It's only non-linear in the inputs. So everything from §1 and §2 still applies unchanged: the loss is still a convex bowl, the normal equation still gives the exact minimum, and gradient descent still works.
+
+> "Linear regression" means linear in θ, not linear in x.
+
+### 3.2 Polynomial features of degree d
+
+Degree 2 on four inputs adds every square and every pairwise product:
+
+$$
+\underbrace{AT,\ V,\ AP,\ RH}_{\text{degree 1}},\quad
+\underbrace{AT^2,\ V^2,\ AP^2,\ RH^2}_{\text{squares}},\quad
+\underbrace{AT\!\cdot\!V,\ AT\!\cdot\!AP,\ AT\!\cdot\!RH,\ V\!\cdot\!AP,\ V\!\cdot\!RH,\ AP\!\cdot\!RH}_{\text{interactions}}
+$$
+
+- **Squares** let the effect of one input bend.
+- **Interactions** let the effect of one input **depend on another**. For example, the AT·V term lets the effect of condenser vacuum change with ambient temperature. In Step 1.4 the RH slopes inside the temperature bands were roughly, but not exactly, parallel; an AT·RH term can capture that difference.
+
+The number of features (excluding the bias) for $p$ inputs at degree $d$ is $\binom{p+d}{d} - 1$:
+
+| Degree | 1 | 2 | 3 | 4 | 5 | 6 |
+|---|---|---|---|---|---|---|
+| Features (p = 4) | 4 | 14 | 34 | 69 | 125 | 209 |
+
+### 3.3 Standardise before raising to powers
+
+- **Scale:** $AP^2 \approx 10^6$ and $AP^4 \approx 10^{12}$. Without scaling, the condition number from §2.4 becomes astronomically large.
+- **Collinearity:** for raw AP (always about 1013), $AP$ and $AP^2$ are almost perfectly correlated. A parabola that far from zero is nearly straight over the narrow data range. After centring ($z = (x-\mu)/\sigma$), $z$ and $z^2$ are much less correlated, because $z$ takes both signs while $z^2$ is always positive.
+
+So: standardise the 4 inputs (using training statistics), **then** build the powers and products.
+
+### 3.4 The bias–variance trade-off
+
+Adding features always reduces the **training** error, or at least never increases it: the larger model contains the smaller one as a special case (set the extra weights to 0). The **validation** error is different:
+
+- **Too simple (high bias):** the model can't represent the true shape. Training and validation errors are both high (the straight line's U-shaped residuals).
+- **Too flexible (high variance):** the model fits noise specific to the training sample. Training error keeps falling while validation error stops improving or rises. This is **overfitting**.
+
+The degree is a **hyperparameter**: it's chosen by comparing **validation** error, never training error, and never test error.
+
+### 3.5 Solving high-degree systems
+
+At high degree, the columns of $X$ become strongly correlated (e.g. $z$, $z^3$ and $z^5$ look alike), so $X^\top X$ approaches singular. Forming $X^\top X$ **squares** the condition number of $X$. `np.linalg.lstsq` works directly on $X$ using the singular value decomposition, so it avoids that squaring and is the safer choice for this sweep. For well-conditioned problems it gives the same answer as `np.linalg.solve` on the normal equation.
+
+---
+
+## 4. Ridge regression: L2 regularisation (Step 2.7)
+
+### 4.1 The problem it solves
+
+Two problems have shown up so far:
+1. **Collinearity (§1.9):** AT and V are strongly correlated, so $X^\top X$ is close to singular and their individual weights are unstable (prediction P6).
+2. **Overfitting (§3.4):** high-degree polynomials have many weights, and least squares uses all of them to chase training noise.
+
+Both come from weights that are **free to become large**. Ridge adds a cost for large weights.
+
+### 4.2 The penalised loss
+
+$$
+J_{\text{ridge}}(\boldsymbol\theta) = \frac{1}{n}\lVert\mathbf y - X\boldsymbol\theta\rVert^2 \;+\; \lambda\sum_{j=1}^{p} w_j^2
+$$
+
+- $\lambda \ge 0$ sets the strength of the penalty. $\lambda = 0$ is ordinary least squares; $\lambda \to \infty$ forces every weight to 0, leaving only the mean.
+- **The bias $b$ is not penalised.** Shrinking it would only pull every prediction toward 0 MW, which makes no sense.
+- **The inputs must be standardised.** The penalty treats every weight equally, but a weight's size depends on its input's units (a weight per mbar vs a weight per °C). For polynomial models, the expanded features are standardised as well, using training statistics.
+
+### 4.3 Closed-form solution
+
+Let $D = \operatorname{diag}(0, 1, 1, \dots, 1)$, which penalises every parameter except the bias. Then $J = \frac{1}{n}\lVert\mathbf y - X\boldsymbol\theta\rVert^2 + \lambda\,\boldsymbol\theta^\top D\boldsymbol\theta$. Setting the gradient to zero:
+
+$$
+-\frac{2}{n}X^\top(\mathbf y - X\boldsymbol\theta) + 2\lambda D\boldsymbol\theta = 0
+\quad\Longrightarrow\quad
+\boxed{\boldsymbol\theta^*_{\text{ridge}} = \left(X^\top X + n\lambda D\right)^{-1}X^\top\mathbf y}
+$$
+
+It's the normal equation with $n\lambda$ added to the diagonal (except the bias entry). For $\lambda > 0$ this matrix is **always invertible** (its eigenvalues are pushed up by $n\lambda$), however collinear the columns are.
+
+### 4.4 What the penalty actually does
+
+Work in the eigen-directions of $\frac{1}{n}Z^\top Z$ (centred, standardised inputs), with eigenvalues $d_k$. Least squares estimates the weight along direction $k$; Ridge multiplies that estimate by
+
+$$
+\frac{d_k}{d_k + \lambda}
+$$
+
+- **Directions with plenty of variation** ($d_k \gg \lambda$) are barely changed.
+- **Directions with little variation** ($d_k \ll \lambda$) are shrunk strongly toward 0.
+
+The small-$d_k$ directions are exactly the poorly determined ones: for AT and V, the direction "AT up, V down", where the data contains little independent variation. That's where least squares weights are noisiest, and that's where Ridge acts.
+
+### 4.5 The trade: a little bias for less variance
+
+Ridge estimates are **biased** (systematically shrunk toward 0) but have **lower variance** (they change less from one sample to the next). Expected prediction error = bias² + variance + noise. If the reduction in variance exceeds the added bias², validation error falls.
+
+$\lambda$ is a hyperparameter, chosen on the **validation** set.
+
+### 4.6 Measuring coefficient stability: the bootstrap
+
+The textbook standard errors for regression weights assume normally distributed residuals, which Step 2.4 showed isn't true here. The **bootstrap** needs no such assumption:
+
+1. Draw $n$ rows **with replacement** from the training set (some rows appear twice, others not at all).
+2. Fit the model and record its weights.
+3. Repeat $B$ times (here $B = 1000$).
+
+The spread (standard deviation) of each weight across the $B$ fits estimates its sampling uncertainty.
+
+On standardised inputs, the weights are all in the same units (MW per 1 std), so their spreads can be compared directly. Theory predicts the spread of $\beta_j$ scales with $\sqrt{\text{VIF}_j}$, where the **variance inflation factor**
+
+$$
+\text{VIF}_j = \frac{1}{1 - R_j^2}
+$$
+
+and $R_j^2$ is the R² from regressing input $j$ on the other inputs. VIF = 1 means input $j$ is uncorrelated with the others. VIF = 5 means its weight's variance is 5× larger than it would be with no collinearity.
