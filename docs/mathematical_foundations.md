@@ -488,3 +488,76 @@ $\text{SD}(\delta)$ is usually much smaller than the SD of either model's scores
 ### 6.4 Choosing among close models: the one-standard-error rule
 
 When several models score similarly, choose the **simplest** one whose mean CV score is within one standard error of the best. This favours models that are easier to interpret and less likely to have overfitted the selection process.
+
+---
+
+## 7. Regression trees (Step 3.2)
+
+### 7.1 A different kind of model
+
+Every model so far was a **single formula** applied to every hour: $\hat y = \boldsymbol\theta^\top\mathbf x$, possibly with powers. A regression tree instead **divides the input space into boxes** and predicts a **constant** in each box: the average PE of the training hours that fell in it.
+
+```
+                     AT ≤ 18.5 ?
+                   /             \
+              yes /               \ no
+          AT ≤ 12.0 ?           V ≤ 66.2 ?
+          /       \             /       \
+      479.3 MW  464.4 MW    446.6 MW  435.7 MW      ← leaf = mean PE of its hours
+```
+
+(This is the actual depth-2 tree fitted on the training set; the depth-3 version is in `reports/figures/12_tree_depth3.png`.)
+
+To predict for a new hour, answer the questions from the top down and read off the leaf value. The model is a **piecewise-constant** function: a staircase, not a smooth curve.
+
+### 7.2 Choosing a split
+
+At a node holding the set of training rows $S$, consider every feature $j$ and every threshold $t$. The candidate split sends rows with $x_j \le t$ left ($L$) and the rest right ($R$). Each side predicts its own mean, so the squared error after splitting is
+
+$$
+\text{SSE}(j, t) = \sum_{i\in L}(y_i - \bar y_L)^2 + \sum_{i\in R}(y_i - \bar y_R)^2
+$$
+
+Choose the $(j, t)$ that **minimises** this, which is the same as maximising the **reduction** in SSE compared with not splitting:
+
+$$
+\Delta(j,t) = \text{SSE}(S) - \text{SSE}(j,t)
+$$
+
+**Efficient search:** sort the rows by $x_j$. Moving the threshold one row to the right moves one row from $R$ to $L$. Using running sums of $y$ and $y^2$:
+
+$$
+\text{SSE}(L) = \sum_{L} y^2 - \frac{\left(\sum_{L} y\right)^2}{\lvert L\rvert}
+$$
+
+so every threshold for one feature is evaluated in a single pass after sorting. Only thresholds **between two different values** are valid, and the threshold is placed at their midpoint.
+
+### 7.3 Growing the tree
+
+Apply the split search recursively to each child, until a **stopping rule** is met:
+- **maximum depth** reached, or
+- a node has fewer than `min_samples_leaf` rows on one side, or
+- no split reduces the SSE.
+
+The search is **greedy**: each split is the best one at that moment, with no look-ahead. The resulting tree isn't guaranteed to be the globally best tree of that size (finding that is computationally intractable), but greedy trees work well in practice.
+
+### 7.4 Depth controls bias and variance
+
+- **Shallow tree** (few leaves): coarse steps, **high bias**. It can't follow a smooth trend like AT closely.
+- **Deep tree** (many leaves): fine steps, eventually one training row per leaf. Training error → 0, but each leaf mean is based on very few rows, so it's dominated by noise: **high variance**.
+
+Depth (or minimum leaf size) is the hyperparameter, chosen by cross-validation.
+
+### 7.5 Properties that differ from linear models
+
+| Property | Linear / polynomial | Tree |
+|---|---|---|
+| Needs standardised inputs? | Yes (for gradient descent, Ridge and Lasso) | **No.** A split depends only on the *order* of values. |
+| Captures interactions? | Only if product terms are added by hand | **Automatically.** A split on V inside an AT branch is an AT × V interaction. |
+| Smooth predictions? | Yes | **No.** It's a staircase. |
+| Extrapolates beyond the training range? | Continues the trend | **Flat:** returns the edge leaf's value |
+| Interpretable? | Through the weights | Through the questions (if shallow) |
+
+### 7.6 Feature importance
+
+For each feature, add up the SSE reduction $\Delta$ from every split that uses it, and divide by the total over all features. That gives the share of the tree's error reduction each feature is responsible for. It's measured on **training** data and tends to favour features with many possible split points. It's a description of the tree, not proof of a physical effect.

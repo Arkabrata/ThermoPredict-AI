@@ -502,3 +502,78 @@ Polynomial features from standardised inputs, re-standardised with training stat
 | # | Prediction | Result | Verdict |
 |---|---|---|---|
 | Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ **Refuted** |
+
+## E12 — Regression tree (Step 3.2)
+
+**Script:** `scripts/decision_tree.py` · **Implementation:** from scratch (SSE splits with running sums), checked against `sklearn.tree.DecisionTreeRegressor`. The CV sweep uses scikit-learn on the **same 5 folds as E11**.
+**Inputs:** raw (trees don't need standardisation) · **Theory:** mathematical_foundations.md §7 · **Figures:** `11_decision_tree.png`, `12_tree_depth3.png`
+
+![Decision tree](../reports/figures/11_decision_tree.png)
+![Depth-3 tree](../reports/figures/12_tree_depth3.png)
+
+**From scratch vs scikit-learn (fitted on train, scored on validation)**
+
+| Depth | Leaves | Ours, val RMSE | scikit-learn, val RMSE | Max \|prediction difference\| |
+|---|---|---|---|---|
+| 1 | 2 | 9.1566 | 9.1566 | 4 × 10⁻¹³ |
+| 2 | 4 | 6.5503 | 6.5503 | 1 × 10⁻¹² |
+| 3 | 8 | 5.4119 | 5.4119 | 6 × 10⁻¹³ |
+| 5 | 32 | 4.7141 | 4.7141 | 5 × 10⁻¹³ |
+| 8 | 251 | 4.2274 | 4.2261 | 3.9 MW |
+| 12 | 1,877 | 4.4756 | 4.5368 | 12 MW |
+
+Identical up to depth 5. The differences at depth 8 were traced node by node. Apart from tiny threshold differences (scikit-learn stores the data as 32-bit floats inside the tree), **every genuine difference is an exact tie**: in nodes of 2–9 rows, two different features give the **same** SSE reduction (difference 0.0), because they split those few rows identically. Our code takes the first feature; scikit-learn checks features in random order. Both trees are equally optimal on the training data, but they route new hours differently.
+
+**Choosing depth by 5-fold CV (training set)**
+
+| Depth | Leaves | Train RMSE | CV RMSE | CV SE |
+|---|---|---|---|---|
+| 1 | 2 | 8.978 | 9.006 | 0.102 |
+| 3 | 8 | 5.079 | 5.149 | 0.056 |
+| 5 | 32 | 4.289 | 4.443 | 0.062 |
+| 6 | 64 | 3.981 | 4.245 | 0.041 |
+| **7** | 128 | 3.704 | **4.210** | 0.052 |
+| 8 | 251 | 3.400 | 4.291 | 0.091 |
+| 10 | 810 | 2.723 | 4.298 | 0.077 |
+| 12 | 1,878 | 2.051 | 4.403 | 0.068 |
+| 15 | 4,070 | 1.152 | 4.663 | 0.077 |
+| 20 | 6,195 | 0.349 | 4.721 | 0.079 |
+
+**Alternative control, minimum leaf size (no depth limit)**
+
+| min_samples_leaf | Leaves | Train RMSE | CV RMSE |
+|---|---|---|---|
+| 1 | 6,656 | 0.000 | 4.709 |
+| 5 | 1,080 | 2.458 | 4.131 |
+| 10 | 520 | 3.051 | 4.117 |
+| **20** | 255 | 3.491 | **4.114** |
+| 40 | 128 | 3.821 | 4.194 |
+| 80 | 65 | 4.054 | 4.312 |
+
+**Q1: the best tree vs the degree-5 polynomial**
+
+| Model | CV RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|
+| Tree, depth 7 | 4.210 | 4.330 | 3.143 | 0.9350 |
+| Tree, min_samples_leaf 20 | 4.114 | — | — | — |
+| **Polynomial, degree 5** | **4.029** | **4.267** | 3.113 | 0.9369 |
+
+Paired CV difference, depth-7 tree − polynomial: **+0.181 MW** (SE 0.055). The tree is worse on **5 of 5 folds**.
+
+**Feature importance (depth-7 tree):** AT 91.1 %, V 7.7 %, AP 0.7 %, RH 0.5 %.
+
+**Findings**
+1. **Q1 confirmed.** The best single tree doesn't beat the degree-5 polynomial: 0.18 MW worse in CV for depth 7, worse on every fold. The best tree tuned by leaf size (4.114) is also worse on average, by 0.085 MW.
+2. **This is the textbook overfitting curve.** Training error falls steadily to 0.35 MW at depth 20, while CV error is lowest at depth 7 and then rises. A fully grown tree (one row per leaf) memorises the training set and scores 4.7 MW in CV.
+3. **Limiting leaf size works better than limiting depth** (4.114 vs 4.210). A depth limit stops every branch at the same level, but some regions of the data need finer splits than others. A leaf-size limit lets data-rich regions split further.
+4. **Why the tree loses:** PE depends on AT smoothly and almost linearly. A tree approximates that slope with a staircase (right panel of figure 11). Each step adds a small error, and making the steps finer costs variance. The polynomial represents the slope directly.
+5. **Deep trees chase individual hours.** In the depth-10 AT-only tree, the downward spikes near 3.5 °C and 8.7 °C are leaves fitted to single unusually low-output hours. These are the kind of "probably not at full load" points identified in Step 2.4.
+6. **The depth-3 tree is readable engineering:** the first three questions are almost all about AT, and the only other split is V ≤ 66.2 on warm days. That matches the Phase 1 ranking, with AT dominant and V second.
+7. **Importance is highly concentrated (AT 91 %).** This describes the tree's splits on training data. Note that AT and V are correlated, so a split on AT also captures part of V's effect.
+
+**Phase 3 predictions**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| Q1 | A single tree won't beat the degree-5 polynomial | Depth 7: +0.181 MW in CV, worse on 5/5 folds; val 4.330 vs 4.267 | ✅ Confirmed |
+| Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |
