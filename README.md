@@ -44,7 +44,8 @@ ThermoPredict-AI/
     ├── cross_validation.py   # 5-fold CV from scratch (checked vs scikit-learn)
     ├── decision_tree.py      # Regression tree from scratch + depth by CV
     ├── random_forest.py      # Bagging from scratch + Random Forest tuned by CV
-    └── gradient_boosting.py  # Boosting from scratch + XGBoost tuned by CV
+    ├── gradient_boosting.py  # Boosting from scratch + XGBoost tuned by CV
+    └── kernel_methods.py     # Kernel ridge from scratch + SVR
 ```
 
 ## Getting started
@@ -67,6 +68,7 @@ python scripts/cross_validation.py   # 5-fold CV of polynomial degree
 python scripts/decision_tree.py      # regression trees
 python scripts/random_forest.py      # bagging + Random Forest (~1 min)
 python scripts/gradient_boosting.py  # gradient boosting + XGBoost (~9 min)
+python scripts/kernel_methods.py     # kernel ridge + SVR (~4 min)
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
@@ -86,7 +88,12 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Polynomial regression
   - [x] Ridge (L2) with bootstrap stability analysis
   - [x] Lasso (L1) by coordinate descent
-- [ ] **Phase 3 — Classical ML:** decision tree, Random Forest, XGBoost, SVR, k-fold cross-validation
+- [x] **Phase 3 — Classical ML** ([summary](docs/research_notes.md#phase-3--classical-machine-learning), [maths](docs/mathematical_foundations.md), [results](docs/experiment_log.md))
+  - [x] 5-fold cross-validation from scratch, paired fold comparisons
+  - [x] Regression tree from scratch
+  - [x] Bagging from scratch and Random Forest
+  - [x] Gradient boosting from scratch and XGBoost
+  - [x] Kernel ridge from scratch and SVR
 - [ ] **Phase 4 — Neural networks:** ANN from scratch (NumPy), then PyTorch
 - [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard

@@ -761,3 +761,97 @@ Val RMSE without these 3 hours: XGBoost **2.821**, RF 2.972.
 | Q5 | Importance: AT first, V second | RF and XGBoost, both measures | ✅ Confirmed |
 | Q6 | SVR within ±0.2 MW of the polynomial | — | ⏳ Step 3.5 |
 | Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |
+
+## E15 — Kernel ridge and Support Vector Regression (Step 3.5)
+
+**Script:** `scripts/kernel_methods.py` (about 3–4 minutes) · **Kernel ridge:** from scratch (RBF kernel matrix + Cholesky solve), checked against `sklearn.kernel_ridge.KernelRidge` · **SVR:** `sklearn.svm.SVR` (libsvm) · **CV:** 5 folds, the **same folds as E11**, inputs standardised inside each fold
+**Theory:** mathematical_foundations.md §10 · **Figure:** `reports/figures/15_kernel_methods.png`
+
+![Kernel methods](../reports/figures/15_kernel_methods.png)
+
+**From scratch vs scikit-learn (γ = 0.5, λ = 0.1; 6,698 × 6,698 kernel matrix):** val RMSE 4.1845 for both; max prediction difference 3.9 × 10⁻¹². The solve took 2.0 s.
+
+**Kernel ridge, 5-fold CV RMSE (MW)**
+
+| γ \ λ | 0.001 | 0.01 | 0.1 | 1 |
+|---|---|---|---|---|
+| 0.1 | 3.961 | 4.004 | 4.064 | 4.109 |
+| 0.3 | 3.881 | 3.910 | 3.940 | 4.014 |
+| **1** | 4.102 | 3.863 | **3.850** | 3.966 |
+| 3 | 5.060 | 4.157 | 3.901 | 4.097 |
+
+**SVR (ε = 1 MW), 5-fold CV RMSE (MW)**
+
+| C \ γ | 0.1 | 0.3 | 1 |
+|---|---|---|---|
+| 10 | 4.110 | 4.009 | 3.940 |
+| **100** | 4.069 | 3.964 | **3.854** |
+| 1000 | 4.014 | 3.949 | 3.935 |
+
+**SVR ε sweep (C = 100, γ = 1)**
+
+| ε (MW) | CV RMSE | Support vectors (full training set) |
+|---|---|---|
+| 0.25 | 3.879 | 6,240 (93 %) |
+| 0.5 | 3.864 | 5,793 (86 %) |
+| **1.0** | **3.854** | 4,884 (73 %) |
+| 2.0 | 3.866 | 3,527 (53 %) |
+| 4.0 | 3.952 | 1,812 (27 %) |
+
+**Comparison (same folds)**
+
+| Model | Train RMSE | CV RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|---|
+| Kernel ridge (RBF, γ 1, λ 0.1) | 3.493 | 3.850 | 4.094 | 2.865 | 0.9419 |
+| SVR (RBF, C 100, γ 1, ε 1) | 3.494 | 3.854 | 4.108 | 2.774 | 0.9415 |
+| Polynomial, degree 5 | 3.921 | 4.029 | 4.267 | 3.113 | 0.9369 |
+| XGBoost (E14 settings) | 0.926 | 3.085 | 3.422 | 2.165 | 0.9594 |
+
+Paired CV differences: kernel ridge − polynomial **−0.179 MW** (SE 0.018, 5/5 folds). SVR − polynomial **−0.175 MW** (SE 0.016, 5/5 folds). Kernel ridge − XGBoost **+0.766 MW** (SE 0.037, 0/5 folds). SVR − XGBoost **+0.769 MW** (SE 0.034, 0/5 folds).
+
+The XGBoost scores in this script come from refitting with the E14 settings, and they reproduce E14 exactly (CV 3.085, val 3.422).
+
+**The three cold-weather hours (validation): error = actual − predicted (MW)**
+
+| row_id | Actual | Kernel ridge | SVR | Polynomial | XGBoost |
+|---|---|---|---|---|---|
+| 7664 | 435.58 | −45.74 | −46.82 | −47.09 | −48.09 |
+| 3383 | 443.73 | −41.56 | −41.84 | −42.14 | −42.33 |
+| 7398 | 448.97 | −33.46 | −33.46 | −33.95 | −36.05 |
+
+Val RMSE without these 3 hours: kernel ridge 3.654, SVR 3.658, polynomial 3.828, XGBoost 2.821.
+
+**Findings**
+1. **Q6 confirmed, narrowly.** SVR is 0.175 MW better than the degree-5 polynomial in CV and 0.159 MW better on validation, inside the predicted ±0.2 MW. It's **consistently** better, though (5/5 folds, about 11 SE), so "competitive" understates it slightly: the RBF kernel is a modestly better smooth function class than a degree-5 polynomial here.
+2. **Kernel ridge and SVR are essentially tied** (3.850 vs 3.854 CV). They use the same kernel and differ only in the loss (squared vs ε-insensitive). SVR has a slightly lower MAE (2.774 vs 2.865) and a slightly higher RMSE, as expected: its linear penalty gives large errors less weight in fitting.
+3. **The bias–variance trade-off in two hyperparameters.** In the kernel ridge grid, a small γ (broad, smooth kernels) underfits, while γ = 3 with almost no regularisation (λ = 0.001) overfits badly (5.06 MW). The best results lie along a diagonal: more local kernels need more regularisation.
+4. **ε controls sparsity much more than accuracy.** Going from ε = 0.25 to 2 MW changes CV RMSE by only 0.013 MW but cuts the support vectors from 93 % to 53 % of the rows. At ε = 4 MW (wider than a typical error), accuracy starts to fall.
+5. **All smooth models trail the tree ensembles by about 0.77 MW.** Polynomial, kernel ridge and SVR all assume a smooth surface. XGBoost and Random Forest can represent sharp, region-like structure, plausibly linked to V's discrete operating levels (E13 finding 7). That's the main structural lesson of Phase 3.
+6. **Q4 holds across five model families:** linear/polynomial, kernel ridge, SVR, Random Forest and XGBoost all miss the three cold hours by 33–48 MW, and agree with each other to within about 4 MW. SVR's outlier-robust loss changes how those hours influence the *fit*, but it can't *predict* them, because nothing in the inputs signals the reduced output.
+7. **Limitations:**
+   - The best SVR γ (1.0) is at the edge of its grid. Kernel ridge suggests larger γ doesn't help (γ = 3 was worse at every λ), but SVR wasn't checked beyond 1.
+   - Kernel methods scale as n² in memory and n³ in time. They're practical at 6,698 rows (2 s per solve) but wouldn't be at 10⁶.
+
+**Cross-validated leaderboard (same 5 folds for every model)**
+
+| Model | CV RMSE | Val RMSE |
+|---|---|---|
+| Linear, 4 inputs | 4.536 | 4.739 |
+| Single tree (depth 7) | 4.210 | 4.330 |
+| Polynomial degree 5 | 4.029 | 4.267 |
+| SVR (RBF) | 3.854 | 4.108 |
+| Kernel ridge (RBF) | 3.850 | 4.094 |
+| Random Forest | 3.331 | 3.544 |
+| **XGBoost** | **3.085** | **3.422** |
+
+**Phase 3 predictions: final status**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| Q1 | A single tree won't beat the degree-5 polynomial | +0.181 MW in CV, worse on 5/5 folds | ✅ Confirmed |
+| Q2 | RF / XGBoost will beat 4.26 MW | RF val 3.544; XGBoost val 3.422 | ✅ Confirmed |
+| Q3 | Tree ensembles show a much larger train/val gap | RF 1.19 vs 3.33; XGBoost 0.93 vs 3.09 | ✅ Confirmed |
+| Q4 | All models miss the 3 cold hours by > 25 MW | Five model families: 33–48 MW | ✅ Confirmed |
+| Q5 | Importance: AT first, V second | RF and XGBoost, both measures | ✅ Confirmed |
+| Q6 | SVR within ±0.2 MW of the polynomial | −0.175 MW CV, −0.159 MW val (consistently better) | ✅ Confirmed (narrowly) |
+| Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |

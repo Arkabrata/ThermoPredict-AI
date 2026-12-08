@@ -204,3 +204,86 @@ All seven were confirmed. The Phase 1 analysis, done before any model was fitted
 | Q7 | Under **5-fold cross-validation** on the training set, the **spread across folds** for polynomial degrees 3–6 will be **larger than the differences between them**, so a lower degree will be defensible. | Differences on a single split were < 0.1 MW. |
 
 Each prediction will be marked as confirmed or refuted in the Phase 3 notes.
+
+---
+
+## Phase 3 — Classical machine learning
+
+**Code:** `scripts/cross_validation.py`, `decision_tree.py`, `random_forest.py`, `gradient_boosting.py`, `kernel_methods.py`
+**Theory:** [mathematical_foundations.md](mathematical_foundations.md) §6–§10 · **Full results:** [experiment_log.md](experiment_log.md), E11–E15
+**Data:** train 6,698 / validation 1,435 rows (seed 42). Hyperparameters were chosen by **5-fold cross-validation on the training set**, using the same folds for every model. Validation was used only to report. **The test set has not been used.**
+
+Each method was first built from scratch (or its key part was), checked against a library, and then tuned with the library version.
+
+### What was built
+
+| Step | Method | From scratch | How it was checked |
+|---|---|---|---|
+| 3.1 | k-fold cross-validation, paired fold differences, one-SE rule | Fold splitting and CV loop | A scikit-learn pipeline on the same folds matches to 3 × 10⁻¹² |
+| 3.2 | Regression tree | SSE splits with running sums, recursive growth | Identical to scikit-learn up to depth 5; deeper differences traced to exact ties |
+| 3.3 | Bagging, out-of-bag error, Random Forest | Bootstrap, averaging, OOB bookkeeping | OOB share 0.368 = 1/e; scikit-learn bag agrees to 3 decimals |
+| 3.4 | Gradient boosting, XGBoost | Residual fitting with shrinkage | Identical to scikit-learn for 105 trees; first difference is an exact tie in a 4-row node |
+| 3.5 | Kernel ridge, SVR | RBF kernel matrix + Cholesky solve | Matches scikit-learn `KernelRidge` to 4 × 10⁻¹² |
+
+### Verdicts on the Phase 2 predictions
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| Q1 | A single tree won't beat the degree-5 polynomial | Depth 7: +0.181 MW in CV, worse on 5/5 folds | ✅ |
+| Q2 | Random Forest and XGBoost will beat 4.26 MW | RF val 3.544; XGBoost val 3.422 | ✅ |
+| Q3 | Tree ensembles show a much larger train/validation gap | RF 1.19 vs 3.33 (CV); XGBoost 0.93 vs 3.09; polynomial 3.92 vs 4.03 | ✅ |
+| Q4 | Every model misses the 3 cold hours by > 25 MW | Five model families: 33–48 MW | ✅ |
+| Q5 | Importance ranks AT first, V second | RF and XGBoost, impurity/gain and permutation | ✅ |
+| Q6 | SVR within ±0.2 MW of the polynomial | −0.175 MW in CV, better on 5/5 folds | ✅ (narrowly) |
+| Q7 | CV spread for degrees 3–6 larger than their differences | Degree 5 beats degree 3 on 5/5 folds by 4.7 SE | ❌ |
+
+Six of seven were confirmed. **Q7 was wrong, and usefully so:** a single split has no error bar, and paired cross-validation showed that differences of 0.1 MW, which looked like noise, were real.
+
+### Main findings
+
+1. **Tree ensembles are clearly the best classical models.** XGBoost reaches CV 3.085 MW (val 3.422), 0.94 MW better than the polynomial and 0.25 MW better than the Random Forest, on every fold.
+2. **The models split into two groups.** Smooth models (linear, polynomial, kernel ridge, SVR) reach CV 3.85–4.54 MW. Tree ensembles reach 3.09–3.33 MW. The gap of about 0.77 MW suggests sharp, region-like structure that a smooth surface can't follow. A plausible, unproven source is V's small set of common values (the stripes in Step 1.2), which may correspond to condenser operating states.
+3. **A single tree loses, an average of trees wins.** One tree approximates the smooth AT slope with a staircase and is worse than the polynomial (Q1). Averaging 300 trees (bagging) cuts validation RMSE from 4.88 to 3.64 MW. Boosting, which fits each new tree to the remaining errors, does better still.
+4. **A large train/validation gap doesn't by itself mean a bad model.** XGBoost fits the training rows to 0.93 MW yet generalises better than anything else. Only held-out error can judge generalisation.
+5. **Boosting needs a small learning rate and early stopping; a forest doesn't.** With η = 1, held-out error is lowest after 47 trees and then rises. With η = 0.1 it reaches 3.23 MW and stays almost flat after 1,500 trees; the chosen XGBoost (η = 0.03) uses 2,306. A forest's OOB error never rises as trees are added.
+6. **Paired cross-validation is the right way to compare models.** Fold difficulty affects every model alike, so the SE of a paired difference is much smaller than either model's spread. Every ranking above holds on all 5 folds.
+7. **The cold-hour error floor is a property of the data, not the models.** Five model families miss row_ids 7664, 3383 and 7398 by 33–48 MW and agree with each other to within about 4 MW. Without these three hours, XGBoost's validation RMSE falls from 3.42 to 2.82 MW.
+8. **Feature importance depends on the model and the measure.** V has 32 % of the Random Forest's impurity share but 6.6 % of XGBoost's gain. Permutation importance on validation data is more comparable: AT costs 13.7 MW (RF) and 17.1 MW (XGBoost) when shuffled, V 4.6 and 3.5 MW, AP and RH about 1 MW or less.
+9. **Libraries can disagree for legitimate reasons.** Every from-scratch versus scikit-learn difference in trees and boosting was traced to an exact tie: two features giving the same split and gain in a node of a few rows. Both answers are equally optimal.
+
+### Cross-validated leaderboard at the end of Phase 3
+
+| Model | Train RMSE | CV RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|---|
+| Mean baseline | — | — | 16.990 | — | −0.001 |
+| Linear, 4 inputs | — | 4.536 | 4.739 | — | 0.922 |
+| Single tree, depth 7 | — | 4.210 | 4.330 | 3.143 | 0.935 |
+| Polynomial, degree 5 | 3.921 | 4.029 | 4.267 | 3.113 | 0.937 |
+| SVR (RBF, C 100, γ 1, ε 1) | 3.494 | 3.854 | 4.108 | 2.774 | 0.942 |
+| Kernel ridge (RBF, γ 1, λ 0.1) | 3.493 | 3.850 | 4.094 | 2.865 | 0.942 |
+| Random Forest (300 trees, max_features 2) | 1.187 | 3.331 | 3.544 | 2.343 | 0.957 |
+| **XGBoost** (depth 6, η 0.03, subsample 0.8, 2,306 rounds) | 0.926 | **3.085** | **3.422** | **2.165** | **0.959** |
+
+### Limitations of Phase 3
+
+- **One seed per model.** Random Forest, XGBoost (row subsampling) and the CV folds all use seed 42. Seed-to-seed variation wasn't measured, so differences of a few hundredths of a MW between models shouldn't be over-read. The main gaps are 3–22 SE of the paired difference and consistent on all 5 folds, so they aren't in doubt.
+- **Grid edges.** The best SVR γ sits at the edge of its grid. Kernel ridge suggests larger γ doesn't help, but SVR wasn't checked there.
+- **Selection is still optimistic.** Hyperparameters were chosen by CV on the training set, so CV scores are slightly optimistic for the chosen settings. Validation and, finally, the test set correct for this.
+- **Interpretation of V's structure is a hypothesis.** The link between V's discrete levels and the tree ensembles' advantage is plausible but untested.
+- **Kernel methods don't scale** (n² memory, n³ time). That's fine at 6,698 rows, not at millions.
+
+### Predictions for Phase 4 (recorded before any network is trained)
+
+Phase 4 builds a feed-forward neural network (multilayer perceptron) from scratch in NumPy, then in PyTorch. These predictions use the same 5 folds and the same validation set.
+
+| # | Prediction | Basis |
+|---|---|---|
+| R1 | A network with **no hidden layer** (linear output, MSE loss), trained by gradient descent, will reproduce the four-input linear regression (val RMSE 4.739) to within 0.01 MW. | It is the same model with the same convex loss (Step 2.5 showed gradient descent reaches the normal-equation solution). |
+| R2 | Without input standardisation, training will stall or diverge at learning rates that work well with standardised inputs. | Phase 2: the condition number falls from 4.4 × 10¹⁰ to 23.8 with standardisation. |
+| R3 | The best small network (1–2 hidden layers, tuned by CV) will **beat the kernel methods** (CV < 3.85 MW) but **not beat XGBoost** (CV ≥ 3.085 MW). | A network is far more flexible than a degree-5 polynomial, but its fitted surface is continuous, and Phase 3 found that smooth models trail the tree ensembles by about 0.77 MW. |
+| R4 | A network large enough to overfit, trained without early stopping or weight decay, will show a held-out error that reaches a minimum and then rises, like boosting with η = 1. | Bias–variance; E14 learning curves. |
+| R5 | Validation RMSE will vary across random initialisations by **at least 0.03 MW** (standard deviation over 5 seeds), comparable to the differences between nearby architectures. | The loss is non-convex, so different seeds reach different solutions. |
+| R6 | **Every network will still miss the three cold hours by more than 25 MW.** | Q4 held across five model families; the cause is outside the four inputs. |
+| R7 | The NumPy implementation will match PyTorch's gradients (same weights, same batch) to within 10⁻⁶ relative error. | Backpropagation is exact; only floating-point rounding should differ. |
+
+Each prediction will be marked as confirmed or refuted in the Phase 4 notes.

@@ -676,3 +676,72 @@ $$
 For squared error with $\lambda = \gamma = 0$, this is exactly the SSE reduction from §7.2.
 
 **Speed:** XGBoost groups feature values into histogram bins and uses multiple CPU cores. It also supports column subsampling.
+
+---
+
+## 10. Kernel methods: kernel ridge and Support Vector Regression (Step 3.5)
+
+### 10.1 The kernel idea
+
+Polynomial regression (§3) created new features $\phi(\mathbf x)$ (squares, products) and fitted a linear model in that larger space. The feature count grows quickly: 125 terms at degree 5. **Kernels** get the same effect without ever building $\phi(\mathbf x)$.
+
+The key observation: for Ridge regression, the solution can always be written as a weighted sum over the **training rows**,
+
+$$
+\hat f(\mathbf x) = \sum_{i=1}^{n} \alpha_i\, \phi(\mathbf x_i)^\top\phi(\mathbf x) = \sum_{i=1}^{n}\alpha_i\, k(\mathbf x_i, \mathbf x)
+$$
+
+so only **inner products** $k(\mathbf x_i, \mathbf x) = \phi(\mathbf x_i)^\top\phi(\mathbf x)$ are ever needed. A **kernel** is a function that computes that inner product directly. The most common is the **RBF (Gaussian) kernel**:
+
+$$
+k(\mathbf x, \mathbf x') = \exp\!\left(-\gamma\,\lVert\mathbf x - \mathbf x'\rVert^2\right)
+$$
+
+- It equals 1 when $\mathbf x = \mathbf x'$ and falls toward 0 as the two points move apart. It measures **similarity**.
+- Its implicit feature space is **infinite-dimensional**, so it can represent any smooth function given enough data.
+- $\gamma$ sets the **reach** of each training point. A large $\gamma$ means each point influences only its immediate neighbourhood (wiggly fit, high variance); a small $\gamma$ means broad influence (smooth fit, high bias).
+- Distances mix all inputs, so the inputs **must be standardised**. Otherwise AP's large numbers would dominate every distance.
+
+### 10.2 Kernel ridge regression (closed form)
+
+Ridge (§4) in the kernel's feature space has the solution
+
+$$
+\boxed{\boldsymbol\alpha = (K + \lambda I)^{-1}\mathbf y_c}, \qquad K_{ij} = k(\mathbf x_i, \mathbf x_j)
+$$
+
+with $\mathbf y_c = \mathbf y - \bar y$ (centred target), and prediction $\hat f(\mathbf x) = \bar y + \sum_i \alpha_i k(\mathbf x_i, \mathbf x)$.
+
+- It's the normal equation again, but now with an $n \times n$ system (one row and column per training hour) instead of $p \times p$.
+- **Cost:** $K$ has $n^2$ entries (6,698² ≈ 45 million numbers), and solving takes about $n^3$ operations. Kernel methods become slow above roughly 10⁴–10⁵ rows.
+- (Here λ multiplies $I$ directly, the convention used by scikit-learn's `KernelRidge`; it isn't on the same scale as the λ in §4.)
+
+### 10.3 Support Vector Regression (SVR)
+
+SVR uses the same kernels but a different loss, the **ε-insensitive loss**:
+
+$$
+L_\varepsilon(y, \hat y) = \max\!\big(0,\ \lvert y - \hat y\rvert - \varepsilon\big)
+$$
+
+Errors smaller than $\varepsilon$ cost **nothing**; beyond that, the cost grows **linearly**, not quadratically. SVR solves
+
+$$
+\min_{\mathbf w, b}\ \ \tfrac{1}{2}\lVert\mathbf w\rVert^2 + C\sum_i L_\varepsilon\big(y_i, \mathbf w^\top\phi(\mathbf x_i) + b\big)
+$$
+
+- **$C$** trades off fit against flatness: a large $C$ fits the training data more closely. It acts like $1/\lambda$.
+- **$\varepsilon$** is the width of the "no-penalty tube" around the prediction, in MW.
+- The solution depends **only on the rows on or outside the tube**, the **support vectors**. Rows inside the tube have $\alpha_i = 0$, so the model is sparse in training rows.
+- **Linear rather than squared** penalties make SVR much **less sensitive to outliers** than least squares. That's relevant here because of the heavy-tailed cold-weather errors (Step 2.4).
+- There's no closed form. The problem is a quadratic programme, solved by specialised algorithms (scikit-learn uses libsvm).
+
+### 10.4 Hyperparameters
+
+| Parameter | Controls | Too small | Too large |
+|---|---|---|---|
+| $\gamma$ | Reach of each training point | Over-smooth (bias) | Wiggly, memorises (variance) |
+| $C$ (SVR) / $1/\lambda$ (kernel ridge) | Fit vs smoothness | Underfits | Overfits, and fitting is slow |
+| $\varepsilon$ (SVR) | Tolerance tube width (MW) | Many support vectors, slow | Ignores real errors |
+
+All are chosen by cross-validation.
