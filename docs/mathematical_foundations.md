@@ -904,3 +904,25 @@ where $\sigma^2$ is the seed-to-seed variance of one network's prediction and $\
 - The **seed-dependent part** of the error, $(1-\rho)\sigma^2$, shrinks like $1/M$: most of the gain comes from the first few networks.
 - Averaging **doesn't reduce bias**. If every network shares the same systematic error (a smooth surface where the truth is sharp, or the cold hours), the average shares it too.
 - The cost is $M$ times the training and prediction time.
+
+---
+
+## 14. Automatic differentiation and PyTorch (Step 4.5)
+
+### 14.1 What PyTorch does differently
+
+Steps 4.1–4.4 wrote backpropagation by hand (§11.3). **PyTorch computes it automatically.** During the forward pass it records every operation applied to a tensor that has `requires_grad=True`, building a **computation graph**. Calling `loss.backward()` walks that graph from the loss back to the weights, applying the chain rule at each node.
+
+- This is **reverse-mode automatic differentiation**. It's the same algorithm as hand-written backpropagation, just generated from the forward code instead of derived on paper. For one scalar loss it costs about one extra forward pass, whatever the number of weights (§11.3).
+- It's **exact**, not a numerical approximation like the finite differences of §11.4. The two implementations should therefore agree up to floating-point rounding (prediction R7).
+- In exchange, PyTorch provides building blocks (`nn.Linear`, `nn.Tanh`, `torch.optim.Adam`) and can run on a GPU. For a 4-input network with a few thousand rows, a GPU doesn't help: the matrices are too small.
+
+### 14.2 Floating-point precision
+
+- NumPy defaults to **64-bit** floats (about 16 significant digits). PyTorch defaults to **32-bit** (about 7 digits): half the memory, faster on most hardware.
+- A gradient sums many products, so rounding errors build up. In 32-bit, a relative difference of about $10^{-7}$–$10^{-6}$ between two correct implementations is normal. In 64-bit it should be about $10^{-15}$–$10^{-12}$.
+- **To test R7 fairly**, the comparison is made in 64-bit (where only the order of operations differs) and repeated in 32-bit to show the size of ordinary rounding.
+
+### 14.3 Why identical code can still give different networks
+
+Even with the same architecture, two training runs match exactly only if **everything** matches: initial weights, batch order, optimiser formula and precision. PyTorch's default initialisation (uniform, with bound $1/\sqrt{d_\text{in}}$) differs from the Xavier-style normal draw used here (§11.5), and it uses 32-bit arithmetic. An idiomatic PyTorch run is therefore expected to agree with the NumPy results **statistically** (similar CV error and seed spread), not digit for digit.

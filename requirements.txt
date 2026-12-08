@@ -8,3 +8,4 @@ ucimlrepo==0.0.7
 matplotlib==3.11.2
 scikit-learn==1.9.1
 xgboost==3.4.1
+torch==2.15.0

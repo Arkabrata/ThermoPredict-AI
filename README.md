@@ -49,7 +49,8 @@ ThermoPredict-AI/
     ├── neural_network.py     # MLP + backpropagation from scratch (NumPy)
     ├── optimisers.py         # Mini-batch SGD, momentum, Adam from scratch
     ├── network_cv.py         # Network size by 5-fold CV, seeds, overfitting
-    └── network_ensemble.py   # Early stopping and averaging networks, by CV
+    ├── network_ensemble.py   # Early stopping and averaging networks, by CV
+    └── pytorch_network.py    # The same network in PyTorch, checked against NumPy
 ```
 
 ## Getting started
@@ -77,6 +78,7 @@ python scripts/neural_network.py     # neural network from scratch (~45 s)
 python scripts/optimisers.py         # SGD, momentum, Adam (~40 s)
 python scripts/network_cv.py         # network size by CV (~9 min)
 python scripts/network_ensemble.py   # early stopping + averaging (~13 min)
+python scripts/pytorch_network.py    # PyTorch version + gradient check (~17 min)
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
@@ -107,6 +109,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Optimisers from scratch: mini-batch SGD, momentum, Adam
   - [x] Network size by cross-validation; seed variation; overfitting test
   - [x] Early stopping and averaging networks
+  - [x] PyTorch version, checked against the NumPy network
 - [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation

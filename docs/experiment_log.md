@@ -1099,3 +1099,67 @@ These single-network scores and the average reproduce E18 exactly. Cold hours (a
 **R3 revisited.** R3 was recorded for "the best small network". As a **single** network, the best result is still a tie with kernel ridge, so the verdict in E18 stands. **Averaging** five networks does beat kernel ridge, but it's a different model (an ensemble, like the Random Forest), so it's reported separately rather than used to change the verdict after the fact.
 
 **Limitations:** five seeds per configuration; a single fixed stopping split per fold; the learning rate and epoch budget were not re-tuned for early stopping. Averaging more than 5 networks wasn't tested; the M curve is flattening but hasn't stopped.
+
+## E20 — The network in PyTorch (Step 4.5)
+
+**Script:** `scripts/pytorch_network.py` (about 15–20 minutes) · **Library:** PyTorch 2.15.0 (pinned; CPU, one thread) · **Network:** 64 × 64 tanh, Adam α 0.003, batch 64, 500 epochs · **CV:** the same 5 folds as E11, seeds 42, 1, 2, 3, 4 · Validation used once, for the idiomatic PyTorch average
+**Theory:** mathematical_foundations.md §14 · **Figure:** `reports/figures/20_pytorch_network.png`
+
+![PyTorch network](../reports/figures/20_pytorch_network.png)
+
+**1. Prediction R7: gradients on one batch of 64 rows (fitting rows of folds 2–5), identical weights**
+
+| Precision | Overall relative difference | Max \|difference\| | Per tensor (6 tensors) |
+|---|---|---|---|
+| 64-bit | 6.7 × 10⁻¹⁷ | 1.1 × 10⁻¹⁶ | 6 × 10⁻¹⁷ to 2 × 10⁻¹⁶ |
+| 32-bit | 5.6 × 10⁻⁸ | 1.0 × 10⁻⁷ | 4 × 10⁻⁸ to 9 × 10⁻⁸ |
+
+**2. Exact replay: same initial weights, same batch order, `torch.optim.Adam` vs the NumPy Adam (64-bit)**
+
+| Epochs (steps) | Max \|weight difference\| | Max \|held-out prediction difference\| | Held-out RMSE (both) |
+|---|---|---|---|
+| 1 (84) | 1.4 × 10⁻¹⁶ | 5.7 × 10⁻¹⁴ MW | 4.7584 |
+| 10 (840) | 8.9 × 10⁻¹⁶ | 5.7 × 10⁻¹⁴ MW | 4.2183 |
+| 50 (4,200) | 3.0 × 10⁻¹⁵ | 5.7 × 10⁻¹⁴ MW | 4.0228 |
+
+**3. E19 configuration by 5-fold CV: NumPy (64-bit, Xavier-style init) vs idiomatic PyTorch (32-bit, PyTorch's default init and shuffling)**
+
+| Model | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean | SE |
+|---|---|---|---|---|---|---|---|
+| NumPy, one network (mean over seeds) | 3.965 | 3.895 | 3.923 | 3.947 | 3.921 | 3.930 | 0.012 |
+| NumPy, average of 5 | 3.711 | 3.647 | 3.670 | 3.688 | 3.674 | **3.678** | 0.011 |
+| PyTorch, one network (mean over seeds) | 3.906 | 3.810 | 3.861 | 3.912 | 3.836 | 3.865 | 0.020 |
+| PyTorch, average of 5 | 3.743 | 3.646 | 3.657 | 3.700 | 3.675 | **3.684** | 0.017 |
+
+PyTorch − NumPy (average of 5): **+0.006 MW** (SE 0.007), PyTorch better on 2/5 folds. Correlation between the two averaged predictions on held-out rows: 0.9982. The NumPy rows reproduce E19 exactly.
+
+Seed-to-seed std of single-network CV RMSE: NumPy 0.043 MW, PyTorch 0.022 MW. Time for 25 networks: NumPy 186 s, PyTorch 288 s.
+
+**4. Validation: idiomatic PyTorch, refitted on the full training set**
+
+| | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|
+| Single networks (seeds 42, 1, 2, 3, 4) | 4.152, 4.112, 4.187, 4.118, 4.052 (std 0.050) | — | — |
+| **PyTorch, average of 5** | **3.958** | 2.714 | 0.9457 |
+| NumPy, average of 5 (E19) | 3.953 | 2.688 | 0.9459 |
+
+Cold hours (actual − predicted): 7664 −48.53, 3383 −41.72, 7398 −33.30 MW.
+
+**Findings**
+1. **R7 confirmed.** PyTorch's automatic differentiation and the hand-written backpropagation agree to **7 × 10⁻¹⁷** in 64-bit, the limit of floating-point precision. In 32-bit the difference is 6 × 10⁻⁸, ordinary rounding, still far below the predicted 10⁻⁶.
+2. **Training is reproduced step for step.** From the same weights and batches, PyTorch's Adam and the NumPy Adam stay identical (weights within 3 × 10⁻¹⁵ after 4,200 steps; held-out RMSE identical to 4 decimals). The from-scratch implementation of the whole training loop, not just the gradients, is correct.
+3. **Idiomatic PyTorch gives the same result statistically.** With PyTorch's own initialisation, 32-bit arithmetic and shuffling, the 5-network average scores CV 3.684 vs 3.678 (difference 0.006 ± 0.007 MW) and validation 3.958 vs 3.953. The two averaged predictions correlate at 0.998.
+4. **Initialisation changes the members, not the average.** PyTorch's default initialisation (uniform within ±1/√d_in, variance 1/(3 d_in), a third of the variance used here; biases also drawn from that range instead of starting at 0) gives **better and more similar single networks** (3.865 vs 3.930; seed std 0.022 vs 0.043), but averaging gains less (0.18 vs 0.25 MW), and the two averages end up level. That fits E19 finding 3: more similar members leave less for averaging to cancel. It's plausible, not proven, that the smaller starting weights are the cause.
+5. **PyTorch isn't faster here.** For a network this small, each step costs more in PyTorch's bookkeeping (building and walking the graph) than in the arithmetic itself: 288 s vs 186 s for 25 networks. Its advantages (automatic gradients, GPUs, large models) don't apply to a 4-input network with a few thousand rows.
+6. **R5 holds in PyTorch too** (validation seed std 0.050 MW ≥ 0.03), and **R6 holds** (cold hours missed by 33–49 MW).
+
+**Phase 4 predictions so far**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| R1 | No hidden layer reproduces linear regression to within 0.01 MW | Equal to 10⁻¹² MW | ✅ Confirmed |
+| R3 | Best network beats kernel ridge but not XGBoost | Single network tied with kernel ridge; 0.80 behind XGBoost | ❌ Half refuted |
+| R4 | A large network without early stopping overfits | Held-out min near epoch 170, then rises | ✅ Confirmed |
+| R5 | Seed std of val RMSE ≥ 0.03 MW | NumPy 0.071, PyTorch 0.050 | ✅ Confirmed |
+| R6 | Every network misses the 3 cold hours by > 25 MW | 33–49 MW in every run | ✅ So far |
+| R7 | NumPy gradients match PyTorch to 10⁻⁶ | 7 × 10⁻¹⁷ (64-bit), 6 × 10⁻⁸ (32-bit) | ✅ Confirmed |
