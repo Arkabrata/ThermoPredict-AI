@@ -47,7 +47,8 @@ ThermoPredict-AI/
     ├── gradient_boosting.py  # Boosting from scratch + XGBoost tuned by CV
     ├── kernel_methods.py     # Kernel ridge from scratch + SVR
     ├── neural_network.py     # MLP + backpropagation from scratch (NumPy)
-    └── optimisers.py         # Mini-batch SGD, momentum, Adam from scratch
+    ├── optimisers.py         # Mini-batch SGD, momentum, Adam from scratch
+    └── network_cv.py         # Network size by 5-fold CV, seeds, overfitting
 ```
 
 ## Getting started
@@ -73,6 +74,7 @@ python scripts/gradient_boosting.py  # gradient boosting + XGBoost (~9 min)
 python scripts/kernel_methods.py     # kernel ridge + SVR (~4 min)
 python scripts/neural_network.py     # neural network from scratch (~45 s)
 python scripts/optimisers.py         # SGD, momentum, Adam (~40 s)
+python scripts/network_cv.py         # network size by CV (~9 min)
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
@@ -101,6 +103,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
 - [ ] **Phase 4 — Neural networks:** ANN from scratch (NumPy), then PyTorch
   - [x] Network and backpropagation from scratch, gradient check
   - [x] Optimisers from scratch: mini-batch SGD, momentum, Adam
+  - [x] Network size by cross-validation; seed variation; overfitting test
 - [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation

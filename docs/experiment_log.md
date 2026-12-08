@@ -964,3 +964,73 @@ Cold hours (actual − predicted): 7664 −46.33, 3383 −41.51, 7398 −33.23 M
 6. **R6 so far:** cold hours missed by 33–46 MW again.
 
 **Limitations:** single fold and single seed; SGD's best α (0.3) is at the edge of its grid, though momentum at an effective step of 1.0 already performed worse, suggesting larger α wouldn't help.
+
+## E18 — Network size by 5-fold cross-validation (Step 4.3)
+
+**Script:** `scripts/network_cv.py` (about 8–9 minutes) · **Network and optimiser:** from scratch (Steps 4.1–4.2): tanh hidden layers, Adam α 0.003, mini-batches of 64, 500 epochs, seed 42 · **CV:** the **same 5 folds as E11**; inputs and target standardised inside each fold · **Fold score:** mean held-out RMSE over the last 10 epochs (smooths mini-batch noise) · **References** recomputed on the same folds: polynomial d5, kernel ridge (γ 1, λ 0.1), XGBoost (E14 settings)
+**Theory:** mathematical_foundations.md §11–§12 · **Figure:** `reports/figures/18_network_cv.png`
+
+![Network CV](../reports/figures/18_network_cv.png)
+
+**1. Cross-validated RMSE by architecture (MW)**
+
+| Hidden layers | Parameters | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean | SE | Best epoch* |
+|---|---|---|---|---|---|---|---|---|---|
+| 8 | 49 | 4.082 | 4.103 | 4.062 | 4.101 | 4.102 | 4.090 | 0.008 | 480 |
+| 16 | 97 | 4.061 | 4.043 | 4.037 | 4.069 | 4.057 | 4.054 | 0.006 | 480 |
+| 32 | 193 | 4.052 | 4.014 | 3.956 | 4.048 | 4.006 | 4.015 | 0.017 | 412 |
+| 64 | 385 | 4.055 | 4.009 | 3.912 | 3.997 | 4.029 | 4.000 | 0.024 | 412 |
+| 16 × 16 | 369 | 3.963 | 3.927 | 3.917 | 3.880 | 3.908 | 3.919 | 0.014 | 496 |
+| 32 × 32 | 1,249 | 3.974 | 3.912 | 3.856 | 3.967 | 3.863 | 3.914 | 0.025 | 387 |
+| **64 × 64** | 4,545 | 3.890 | 3.894 | 3.873 | 3.929 | 3.828 | **3.883** | 0.016 | 358 |
+| Polynomial d5 | 125 | 4.053 | 4.033 | 4.020 | 4.036 | 4.004 | 4.029 | 0.008 | — |
+| Kernel ridge | — | 3.883 | 3.814 | 3.798 | 3.899 | 3.858 | 3.850 | 0.020 | — |
+| XGBoost | — | 3.050 | 2.993 | 3.160 | 3.174 | 3.047 | 3.085 | 0.035 | — |
+
+*Epoch with the lowest fold-averaged held-out RMSE (a single noisy epoch; for information only). The reference scores match the earlier entries: polynomial fold by fold (E11), kernel ridge and XGBoost means (E15, E14).
+
+**Paired CV differences, 64 × 64 network minus reference:** polynomial **−0.146 MW** (SE 0.012, network better on 5/5 folds); kernel ridge **+0.032 MW** (SE 0.021, better on 1/5); XGBoost **+0.798 MW** (SE 0.033, better on 0/5).
+
+**2. Seeds: 64 × 64 refitted on the full training set, 500 epochs** (the seed sets both the initial weights and the batch order)
+
+| Seed | Train RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|
+| 42 | 3.194 | 4.189 | 2.882 | 0.9392 |
+| 1 | 3.236 | 4.160 | 2.915 | 0.9400 |
+| 2 | 3.229 | 4.107 | 2.882 | 0.9415 |
+| 3 | 3.157 | 4.160 | 2.926 | 0.9400 |
+| 4 | 3.232 | 4.298 | 2.981 | 0.9360 |
+| **Mean (std)** | | **4.183 (0.071)** | | |
+| **Average of the 5 networks' predictions** | | **3.953** | **2.688** | **0.9459** |
+
+Cold hours, averaged network (actual − predicted): 7664 −48.53, 3383 −42.71, 7398 −33.21 MW.
+
+**3. Overfitting test: 128 × 128 tanh (17,281 parameters), 2,000 epochs, no early stopping, fit on folds 2–5, fold 1 held out**
+
+| Epoch | 10 | 50 | 100 | 250 | 500 | 1,000 | 1,500 | 2,000 |
+|---|---|---|---|---|---|---|---|---|
+| Train RMSE | 4.043 | 3.777 | 3.573 | 3.144 | 3.020 | 2.425 | 2.143 | 2.073 |
+| Held-out RMSE | 4.107 | 3.948 | 3.872 | 3.928 | 4.236 | 4.185 | 4.457 | 4.641 |
+
+Held-out minimum (25-epoch moving average): **3.880 MW near epoch 169**. Mean of the last 25 epochs: 4.570 MW.
+
+**Findings**
+1. **Depth helps more than width.** One layer of 64 units (385 parameters) scores 4.000; two layers of 16 (369 parameters) score 3.919. With the same number of weights, composing two nonlinear layers builds more complex shapes than adding units side by side.
+2. **R3 is half refuted.** The best network (64 × 64, CV 3.883) beats the polynomial on every fold but **doesn't beat kernel ridge** (+0.032 MW, better on only 1/5 folds): the two are essentially tied, and the prediction said the network would be better. The second half holds: it's 0.80 MW behind XGBoost on every fold.
+3. **The smooth-versus-trees gap from Phase 3 holds for networks too.** A tanh network is a smooth function, and the best one lands with the other smooth models (3.85–4.03), not with the tree ensembles (3.09–3.33). Extra flexibility didn't close the gap. That supports the Phase 3 reading: the remaining structure is sharp and region-like, and trees capture it more easily.
+4. **R4 confirmed.** The 128 × 128 network's held-out error bottoms out near epoch 170 (3.88 MW) and then climbs steadily to 4.6 MW, while training error keeps falling to 2.07 MW: the classic overfitting curve, like boosting with η = 1 (E14). Its minimum is no better than the 64 × 64 network's fold-1 score (3.890), so a larger network gives no gain at this budget **unless** it's stopped early.
+5. **R5 confirmed, more strongly than predicted.** Across 5 seeds, validation RMSE has a standard deviation of **0.071 MW** (predicted ≥ 0.03) and a range of 0.19 MW. That's larger than the CV differences between the three largest architectures (0.031–0.036 MW), so comparing networks from one seed each is unreliable.
+6. **Averaging networks helps a lot.** The average of the five seeds' predictions scores **val 3.953 MW**: 0.23 MW better than a typical single network and better than kernel ridge on validation (4.094). Different seeds make partly independent errors, which averaging cancels, as in bagging (§8.1). This ensemble wasn't evaluated by CV, so it isn't counted for R3. It's a candidate for the next step.
+7. **R6 holds:** the averaged network misses the three cold hours by 33–49 MW.
+
+**Limitations:** the largest architecture in the grid (64 × 64) was the best, so the grid is at its edge. The 128 × 128 test suggests a larger network needs early stopping rather than more capacity. A fixed learning rate and epoch budget were used for every size, which may favour some sizes. Only one seed per architecture in the CV search, and finding 5 shows that seed noise is comparable to the differences between the largest networks.
+
+**Phase 4 predictions so far**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| R1 | No hidden layer reproduces linear regression to within 0.01 MW | Equal to 10⁻¹² MW | ✅ Confirmed |
+| R3 | Best network beats kernel ridge (CV < 3.85) but not XGBoost | CV 3.883: tied with kernel ridge (+0.032, 1/5 folds); 0.80 behind XGBoost | ❌ Half refuted (first half wrong) |
+| R4 | A large network without early stopping overfits | Held-out min 3.88 at ~epoch 170, then rises to 4.57 | ✅ Confirmed |
+| R5 | Seed std of val RMSE ≥ 0.03 MW | 0.071 MW | ✅ Confirmed |
+| R6 | Every network misses the 3 cold hours by > 25 MW | 33–49 MW so far | ✅ So far |
