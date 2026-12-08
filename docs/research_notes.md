@@ -287,3 +287,90 @@ Phase 4 builds a feed-forward neural network (multilayer perceptron) from scratc
 | R7 | The NumPy implementation will match PyTorch's gradients (same weights, same batch) to within 10⁻⁶ relative error. | Backpropagation is exact; only floating-point rounding should differ. |
 
 Each prediction will be marked as confirmed or refuted in the Phase 4 notes.
+
+---
+
+## Phase 4 — Neural networks
+
+**Code:** `scripts/neural_network.py`, `optimisers.py`, `network_cv.py`, `network_ensemble.py`, `pytorch_network.py`
+**Theory:** [mathematical_foundations.md](mathematical_foundations.md) §11–§14 · **Full results:** [experiment_log.md](experiment_log.md), E16–E20
+**Data:** train 6,698 / validation 1,435 rows (seed 42). Network size, optimiser, early stopping and averaging were chosen on the training set (the same 5 folds as every Phase 3 model, or fold 1 alone for the learning rate in Step 4.2). Validation was used only to report. **The test set has not been used.**
+
+The network, backpropagation and all three optimisers were written from scratch in NumPy, checked at every level, and only then rebuilt in PyTorch.
+
+### What was built
+
+| Step | Method | How it was checked |
+|---|---|---|
+| 4.1 | Multilayer perceptron, backpropagation, full-batch gradient descent | Gradients match finite differences to 10⁻¹¹; with no hidden layer it reproduces the normal equation |
+| 4.2 | Mini-batch SGD, momentum, Adam | Same network and initial weights for every optimiser; learning-rate grid widened until no optimiser's best was at the edge (except SGD) |
+| 4.3 | Network size by 5-fold CV; seed variation; overfitting test | Reference models recomputed on the same folds and matching earlier entries |
+| 4.4 | Early stopping (separate stopping set) and averaging networks | Stopping set kept separate from the scoring rows in every fold |
+| 4.5 | The same network in PyTorch | Autograd gradients and `torch.optim.Adam` reproduce the NumPy code to 10⁻¹⁵–10⁻¹⁷ in 64-bit |
+
+### Verdicts on predictions R1–R7 (recorded at the end of Phase 3)
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| R1 | No hidden layer reproduces linear regression to within 0.01 MW | Val RMSE equal to 10⁻¹² MW; weights to 3 × 10⁻⁹ | ✅ |
+| R2 | Without standardisation, training stalls or diverges | Not run: every network in Phase 4 used standardised inputs and target | ⏳ Not tested |
+| R3 | Best network beats kernel ridge (CV < 3.85) but not XGBoost | Best single network CV 3.883: tied with kernel ridge (+0.032, 1/5 folds); 0.80 behind XGBoost | ❌ Half refuted |
+| R4 | A large network without early stopping overfits | 128 × 128: held-out minimum near epoch 170, then rises from 3.88 to 4.6 MW | ✅ |
+| R5 | Seed std of val RMSE ≥ 0.03 MW | 0.071 (NumPy), 0.050 (PyTorch) | ✅ |
+| R6 | Every network misses the 3 cold hours by > 25 MW | 33–49 MW in every run | ✅ |
+| R7 | NumPy gradients match PyTorch to 10⁻⁶ | 7 × 10⁻¹⁷ (64-bit), 6 × 10⁻⁸ (32-bit) | ✅ |
+
+Five confirmed, one half refuted, one not tested. **R3's miss is informative:** the prediction assumed a far more flexible model would beat a kernel method, but one network is still a smooth function, and it landed with the other smooth models. R2 remains open; it's a quick check if wanted, but the Phase 2 gradient-descent study (κ falling from 4.4 × 10¹⁰ to 23.8) already showed the mechanism.
+
+### Main findings
+
+1. **A single network is a good smooth model, not a better one.** The best single network (64 × 64 tanh, CV 3.883) beats the polynomial on every fold but only ties kernel ridge. Like every smooth model, it trails the tree ensembles by about 0.8 MW. This is the strongest support yet for the Phase 3 reading: the remaining structure is sharp and region-like.
+2. **Averaging networks is what moves the result.** Five networks trained with different seeds and averaged score CV **3.678** MW, better than kernel ridge on every fold (−0.172 MW, 13 SE), placing networks between kernel ridge and the Random Forest. XGBoost (3.085) remains best by 0.59 MW on every fold.
+3. **Averaging works best on varied, flexible members.** Early stopping made single networks slightly better but the average worse (3.758 vs 3.678). PyTorch's smaller default initialisation did the same: better, more similar members, a smaller averaging gain, and the same final average. This is the same logic as fully grown trees in a Random Forest.
+4. **How a network is trained matters as much as its shape.** Plain full-batch gradient descent needed about 20 s and 20,000 steps to reach what mini-batch methods reach in 0.3 s (about 60× faster). Full-batch training also sat on long flat stretches. Among the mini-batch optimisers, differences were small on this well-scaled problem.
+5. **Depth helps more than width.** At about the same number of weights, two layers of 16 units (CV 3.919) beat one layer of 64 (4.000). Beyond 64 × 64, a larger network only overfits unless it's stopped early.
+6. **Random seeds matter.** Changing only the seed moves validation RMSE by 0.05–0.07 MW (standard deviation), more than the differences between the largest architectures. A ranking built on one seed was slightly lucky (seed 42: 3.875; 5-seed mean: 3.930). Network comparisons need several seeds.
+7. **The implementation is verified at every level:** finite differences (10⁻¹¹), equivalence to linear regression (10⁻¹²), PyTorch gradients (10⁻¹⁷) and a step-by-step replay of training (10⁻¹⁵). Idiomatic PyTorch, with its own defaults, reproduces the averaged result statistically (CV 3.684 vs 3.678; val 3.958 vs 3.953).
+8. **The cold-hour error floor holds for a sixth model family.** Every network misses the same three hours by 33–49 MW.
+
+### Cross-validated leaderboard at the end of Phase 4
+
+| Model | CV RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|
+| Linear, 4 inputs | 4.536 | 4.739 | 3.649 | 0.922 |
+| Polynomial, degree 5 | 4.029 | 4.267 | 3.113 | 0.937 |
+| Network, 64 × 64 tanh, single (5-seed mean) | 3.930 | 4.183 | — | — |
+| SVR (RBF) | 3.854 | 4.108 | 2.774 | 0.942 |
+| Kernel ridge (RBF) | 3.850 | 4.094 | 2.865 | 0.942 |
+| **Network, 64 × 64 tanh, average of 5** | **3.678** | **3.953** | **2.688** | **0.946** |
+| Random Forest | 3.331 | 3.544 | 2.343 | 0.957 |
+| **XGBoost** | **3.085** | **3.422** | **2.165** | **0.959** |
+
+(The single-network val RMSE is the mean over 5 seeds, from E18.)
+
+### Limitations of Phase 4
+
+- **One activation function (tanh)**, one learning rate (chosen on fold 1 only) and one epoch budget for every size. ReLU, learning-rate schedules, weight decay and dropout weren't tried.
+- **Five seeds** per configuration. Averaging more networks wasn't tested; the gain curve was flattening but hadn't stopped.
+- **Seed noise in the size search:** Step 4.3 used one seed per architecture, and Step 4.4 showed the seed effect is comparable to the differences between the largest sizes.
+- **R2 wasn't tested.**
+- The ensemble is a different kind of model from the "best small network" R3 was written about, so it's reported separately rather than used to change R3's verdict.
+
+### Reproducibility
+
+Steps 4.3–4.5 were each run twice with identical output (timings aside). Steps 4.1 and 4.2 were re-run for this summary and reproduce E16 and E17 exactly; figure 16 is byte-identical. Figure 17 is not, only because its right panel plots wall-clock time.
+
+### Predictions for Phase 5 (recorded before any backend code is written)
+
+Phase 5 wraps the trained models in a FastAPI service. Its job is to serve **exactly** the models evaluated here, so most predictions are about faithfulness and behaviour rather than accuracy. The models to serve are an open decision; the working assumption is XGBoost (best CV), the 5-network average, and the four-input linear model as an interpretable baseline.
+
+| # | Prediction | Basis |
+|---|---|---|
+| S1 | A model saved to disk and loaded by the API gives **the same predictions** on the 1,435 validation rows as the training script, to within 10⁻⁶ MW (bit-identical for XGBoost and the linear model). | Saving stores the fitted parameters; nothing is re-fitted. Any larger difference would mean a different preprocessing step (for example, standardisation statistics not saved with the network). |
+| S2 | **Outside the training range**, the models disagree in a predictable way: XGBoost's prediction goes flat (constant) beyond the extreme AT values seen in training, while the linear model and the networks keep changing. | Trees can only predict values seen in their leaves; smooth models extrapolate their fitted shape. So the API needs to flag inputs outside the training range. |
+| S3 | A single prediction request answered by XGBoost takes **under 20 ms** end to end on this machine (median of 100 requests). | Predicting one row through 2,306 trees is microseconds to milliseconds; HTTP and JSON overhead dominate. |
+| S4 | A batch request for all 1,435 validation rows takes **under 1 second** for every served model. | Prediction is vectorised in both XGBoost and NumPy. |
+| S5 | **Invalid inputs** (missing fields, non-numbers, physically impossible values such as RH < 0 or > 100.2) are rejected with a clear validation error, never a server crash. | FastAPI validates request bodies against a declared schema (Pydantic). |
+| S6 | The API **never reads the test set.** A test that runs the service while the test file is unavailable will pass. | The test set is reserved for the single final evaluation in Phase 7. |
+
+Each prediction will be marked as confirmed or refuted in the Phase 5 notes.

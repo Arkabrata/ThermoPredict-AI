@@ -104,7 +104,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Bagging from scratch and Random Forest
   - [x] Gradient boosting from scratch and XGBoost
   - [x] Kernel ridge from scratch and SVR
-- [ ] **Phase 4 — Neural networks:** ANN from scratch (NumPy), then PyTorch
+- [x] **Phase 4 — Neural networks** ([summary](docs/research_notes.md#phase-4--neural-networks), [maths](docs/mathematical_foundations.md), [results](docs/experiment_log.md))
   - [x] Network and backpropagation from scratch, gradient check
   - [x] Optimisers from scratch: mini-batch SGD, momentum, Adam
   - [x] Network size by cross-validation; seed variation; overfitting test
@@ -114,4 +114,4 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
-**Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW).
+**Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW). Best neural network: average of five 64 × 64 tanh networks, RMSE 3.953 MW; CV RMSE 3.678 MW.
