@@ -855,3 +855,55 @@ Val RMSE without these 3 hours: kernel ridge 3.654, SVR 3.658, polynomial 3.828,
 | Q5 | Importance: AT first, V second | RF and XGBoost, both measures | ✅ Confirmed |
 | Q6 | SVR within ±0.2 MW of the polynomial | −0.175 MW CV, −0.159 MW val (consistently better) | ✅ Confirmed (narrowly) |
 | Q7 | CV spread for degrees 3–6 larger than their differences | d5 beats d3 on 5/5 folds by 4.7 SE | ❌ Refuted |
+
+## E16 — Neural network from scratch in NumPy (Step 4.1)
+
+**Script:** `scripts/neural_network.py` (about 45 seconds) · **Implementation:** from scratch: forward pass, MSE loss, backpropagation, Xavier-style initialisation, full-batch gradient descent · **Scaling:** inputs **and** target standardised with training-set mean and std (target: 454.408 ± 17.110 MW); predictions converted back to MW before scoring · **Seed:** 42
+**Theory:** mathematical_foundations.md §11 · **Figure:** `reports/figures/16_neural_network_scratch.png`
+
+![Neural network from scratch](../reports/figures/16_neural_network_scratch.png)
+
+This step checks the machinery. **Nothing here is tuned, and no cross-validation is used yet.**
+
+**1. Gradient check** (backprop vs central differences, h = 10⁻⁵, 50 training rows)
+
+| Layers | Parameters | Relative error | Max \|difference\| |
+|---|---|---|---|
+| 4 → 1 | 5 | 6.1 × 10⁻¹² | 2.4 × 10⁻¹² |
+| 4 → 8 → 1 | 49 | 1.4 × 10⁻¹¹ | 1.8 × 10⁻¹¹ |
+| 4 → 8 → 6 → 1 | 101 | 2.4 × 10⁻¹¹ | 8.9 × 10⁻¹² |
+
+**2. Prediction R1: no hidden layer** (α = 0.5, 2,000 full-batch steps)
+
+| | Intercept | AT | V | AP | RH | Val RMSE |
+|---|---|---|---|---|---|---|
+| Normal equation (E03) | 469.1679 | −1.9910 | −0.2303 | 0.0479 | −0.1592 | 4.7388 |
+| Network | 469.1679 | −1.9910 | −0.2303 | 0.0479 | −0.1592 | 4.7388 |
+
+Max weight difference (original units) 3.2 × 10⁻⁹; max validation prediction difference 6.5 × 10⁻¹¹ MW.
+
+**3. One hidden layer of tanh units** (α = 0.1, 20,000 full-batch steps, not tuned)
+
+| Model | Parameters | Train RMSE | Val RMSE | Val MAE | Val R² | Time |
+|---|---|---|---|---|---|---|
+| Linear (normal equation) | 5 | 4.534 | 4.739 | 3.649 | 0.9222 | — |
+| tanh, 4 hidden units | 25 | 4.167 | 4.410 | 3.305 | 0.9326 | 11 s |
+| tanh, 16 hidden units | 97 | 4.081 | 4.351 | 3.241 | 0.9344 | 31 s |
+
+For reference: polynomial d5 val 4.267, kernel ridge 4.094, XGBoost 3.422.
+
+Cold hours, 16 hidden units (error = actual − predicted): row_id 7664 −45.90, 3383 −41.81, 7398 −33.47 MW.
+
+**Findings**
+1. **Backpropagation is correct.** Gradients agree with finite differences to about 10⁻¹¹ relative error, for networks with 0, 1 and 2 hidden layers. That's far below the 10⁻⁸ threshold in §11.4.
+2. **R1 confirmed.** With no hidden layer, the network is linear regression, and gradient descent reaches the normal-equation weights to 3 × 10⁻⁹. Validation RMSE agrees to 10⁻¹² MW, far inside the predicted 0.01 MW.
+3. **One hidden layer learns the curvature.** Along AT (right panel), the network bends where the straight line can't: it flattens at high temperature, which is where the linear model under-predicted (P7, Step 2.4). With only 25 parameters, 4 tanh units already beat the linear model by 0.33 MW on validation.
+4. **Plain full-batch gradient descent is slow for networks.** The 16-unit network is **still improving after 20,000 steps** (left panel): it sits on a near-flat stretch from about 1,000 to 8,000 steps and then starts falling again. Such plateaus are typical of non-convex losses (§11.6). These scores are therefore **not** the network's capability, only a working first fit. Faster optimisers (mini-batches, momentum, Adam) come next.
+5. **Q4/R6 so far:** the 16-unit network misses the three cold hours by 33–46 MW, like every earlier model.
+
+**Phase 4 predictions**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| R1 | No hidden layer reproduces linear regression to within 0.01 MW | Val RMSE equal to 10⁻¹² MW; weights to 3 × 10⁻⁹ | ✅ Confirmed |
+| R6 | Every network misses the 3 cold hours by > 25 MW | 16 hidden units: 33–46 MW | ✅ So far |

@@ -45,7 +45,8 @@ ThermoPredict-AI/
     ├── decision_tree.py      # Regression tree from scratch + depth by CV
     ├── random_forest.py      # Bagging from scratch + Random Forest tuned by CV
     ├── gradient_boosting.py  # Boosting from scratch + XGBoost tuned by CV
-    └── kernel_methods.py     # Kernel ridge from scratch + SVR
+    ├── kernel_methods.py     # Kernel ridge from scratch + SVR
+    └── neural_network.py     # MLP + backpropagation from scratch (NumPy)
 ```
 
 ## Getting started
@@ -69,6 +70,7 @@ python scripts/decision_tree.py      # regression trees
 python scripts/random_forest.py      # bagging + Random Forest (~1 min)
 python scripts/gradient_boosting.py  # gradient boosting + XGBoost (~9 min)
 python scripts/kernel_methods.py     # kernel ridge + SVR (~4 min)
+python scripts/neural_network.py     # neural network from scratch (~45 s)
 ```
 
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
@@ -95,6 +97,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Gradient boosting from scratch and XGBoost
   - [x] Kernel ridge from scratch and SVR
 - [ ] **Phase 4 — Neural networks:** ANN from scratch (NumPy), then PyTorch
+  - [x] Network and backpropagation from scratch, gradient check
 - [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation

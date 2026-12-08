@@ -745,3 +745,79 @@ $$
 | $\varepsilon$ (SVR) | Tolerance tube width (MW) | Many support vectors, slow | Ignores real errors |
 
 All are chosen by cross-validation.
+
+---
+
+## 11. Feed-forward neural networks and backpropagation (Step 4.1)
+
+### 11.1 The model
+
+A **multilayer perceptron (MLP)** is a chain of layers. Each layer takes the previous layer's output, applies a linear map, then (except at the output) a fixed nonlinear **activation** $g$:
+
+$$
+\mathbf z^{(\ell)} = \mathbf a^{(\ell-1)} W^{(\ell)} + \mathbf b^{(\ell)}, \qquad \mathbf a^{(\ell)} = g\big(\mathbf z^{(\ell)}\big), \qquad \mathbf a^{(0)} = \mathbf x
+$$
+
+For regression the last layer has one unit and **no** activation: $\hat y = z^{(L)}$.
+
+- Written for a whole batch, $A^{(\ell-1)}$ is $n \times d_{\ell-1}$, $W^{(\ell)}$ is $d_{\ell-1} \times d_\ell$, and $\mathbf b^{(\ell)}$ is added to every row. This is the `Y = XW + b` form from the practice scripts, repeated.
+- This project uses $g = \tanh$: smooth, zero-centred, with $g'(z) = 1 - \tanh^2(z)$.
+- **No hidden layer** ($L = 1$) gives $\hat y = \mathbf x W + b$: exactly linear regression (§1). With MSE loss it has the same unique minimum, so gradient descent must reach the normal-equation answer (prediction R1).
+- **Without the activation**, stacking layers adds nothing: a product of linear maps is still one linear map. The nonlinearity is what lets a network bend.
+
+### 11.2 Loss
+
+$$
+J = \frac{1}{2n}\sum_{i=1}^{n}\big(\hat y_i - y_i\big)^2
+$$
+
+The $\tfrac12$ only tidies the derivative: $\partial J/\partial \hat y_i = (\hat y_i - y_i)/n$. The minimiser is the same as for MSE.
+
+### 11.3 Backpropagation
+
+Backpropagation is the **chain rule**, applied from the output backwards, reusing each intermediate result. Define the error signal at layer $\ell$ as $\Delta^{(\ell)} = \partial J / \partial Z^{(\ell)}$ (an $n \times d_\ell$ matrix). Then:
+
+$$
+\Delta^{(L)} = \frac{1}{n}\big(\hat{\mathbf y} - \mathbf y\big)
+$$
+
+$$
+\frac{\partial J}{\partial W^{(\ell)}} = A^{(\ell-1)\top}\Delta^{(\ell)}, \qquad
+\frac{\partial J}{\partial \mathbf b^{(\ell)}} = \sum_{\text{rows}} \Delta^{(\ell)}
+$$
+
+$$
+\Delta^{(\ell-1)} = \big(\Delta^{(\ell)} W^{(\ell)\top}\big) \odot g'\big(Z^{(\ell-1)}\big)
+$$
+
+($\odot$ is element-wise multiplication.)
+
+- **Why it works:** $Z^{(\ell)}$ depends on $W^{(\ell)}$ linearly, so the weight gradient is "input to the layer × error at its output". The error passes backwards through $W^\top$ and is scaled by the slope of the activation.
+- **Cost:** one backward pass costs about the same as one forward pass, whatever the number of weights. Computing each derivative separately would be far slower.
+- **For the linear case** ($L = 1$): $\partial J/\partial W = \tfrac1n X^\top(\hat{\mathbf y} - \mathbf y)$, the gradient from §2 (up to the factor 2 from the $\tfrac12$).
+
+### 11.4 Checking the gradient numerically
+
+Backpropagation code is easy to get subtly wrong. A **central difference** gives an independent estimate for any single weight $\theta$:
+
+$$
+\frac{\partial J}{\partial \theta} \approx \frac{J(\theta + h) - J(\theta - h)}{2h}
+$$
+
+Its error is $O(h^2)$, plus rounding error that grows as $h$ shrinks; $h \approx 10^{-5}$ balances the two in 64-bit floating point. The two gradient vectors are compared by relative error,
+
+$$
+\text{rel. err} = \frac{\lVert \mathbf g_{\text{backprop}} - \mathbf g_{\text{numeric}}\rVert}{\lVert \mathbf g_{\text{backprop}}\rVert + \lVert \mathbf g_{\text{numeric}}\rVert}
+$$
+
+A correct implementation gives about $10^{-8}$ or smaller; a bug typically gives $10^{-2}$ or more.
+
+### 11.5 Initialisation and scaling
+
+- **Weights can't all start at zero.** Every hidden unit would then compute the same thing and receive the same gradient, so they'd stay identical forever. Small random weights break this symmetry. The network's result therefore depends on the random seed (prediction R5).
+- **Xavier-style initialisation** draws $W^{(\ell)}$ from a normal distribution with variance $1/d_{\ell-1}$ (one over the number of inputs to the layer), so each unit's input $z$ starts at about unit size: not so large that tanh saturates ($g' \approx 0$, no gradient flows), not so small that the signal dies out.
+- **Standardisation** (§2) matters even more than for linear regression: inputs of very different sizes would push some units into saturation from the start. The **target** is standardised too (train mean and standard deviation), so the output layer starts at the right scale; predictions are converted back to MW before scoring.
+
+### 11.6 Non-convexity
+
+For a network with hidden layers, $J$ is **not convex**: there can be many minima and flat regions, and which one gradient descent reaches depends on the initial weights and the learning rate. There's no closed form and no guarantee of the global minimum. In practice, for small regression networks like this one, different seeds reach solutions of similar quality — how similar is what R5 tests.
