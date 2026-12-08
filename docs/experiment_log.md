@@ -907,3 +907,60 @@ Cold hours, 16 hidden units (error = actual − predicted): row_id 7664 −45.90
 |---|---|---|---|
 | R1 | No hidden layer reproduces linear regression to within 0.01 MW | Val RMSE equal to 10⁻¹² MW; weights to 3 × 10⁻⁹ | ✅ Confirmed |
 | R6 | Every network misses the 3 cold hours by > 25 MW | 16 hidden units: 33–46 MW | ✅ So far |
+
+## E17 — Optimisers: mini-batch SGD, momentum, Adam (Step 4.2)
+
+**Script:** `scripts/optimisers.py` (about 40 seconds) · **Implementation:** all three optimisers from scratch, on the Step 4.1 network (4 → 16 tanh → 1, seed 42, **identical initial weights** for every run) · **Protocol:** fit on CV folds 2–5 (5,358 rows), score on held-out **fold 1** (1,340 rows), the same folds as E11. Mini-batches of 64 rows (84 steps per epoch), 300 epochs. Inputs and target standardised on the fitting rows. Validation used once, for the refitted final model.
+**Theory:** mathematical_foundations.md §12 · **Figure:** `reports/figures/17_optimisers.png`
+
+![Optimisers](../reports/figures/17_optimisers.png)
+
+**Baseline:** full-batch gradient descent (α 0.1), 20,000 steps (= 20,000 epochs): held-out RMSE **4.128 MW**, about 20 s.
+
+**Learning-rate sweep, held-out fold-1 RMSE (MW)**: "final" is the mean of the last 10 epochs; "best" is the best single epoch
+
+| Optimiser | α | Final | Best (epoch) |
+|---|---|---|---|
+| SGD | 0.01 | 4.193 | 4.191 (293) |
+| SGD | 0.03 | 4.170 | 4.165 (296) |
+| SGD | 0.1 | 4.144 | 4.122 (258) |
+| **SGD** | **0.3** | **4.138** | 4.076 (280) |
+| Momentum (β 0.9) | 0.003 | 4.173 | 4.165 (295) |
+| Momentum | 0.01 | 4.134 | 4.123 (296) |
+| **Momentum** | **0.03** | **4.103** | 4.072 (296) |
+| Momentum | 0.1 | 4.189 | 4.086 (240) |
+| Adam | 0.0003 | 4.145 | 4.138 (295) |
+| Adam | 0.001 | 4.125 | 4.113 (296) |
+| **Adam** | **0.003** | **4.086** | 4.063 (299) |
+| Adam | 0.01 | 4.104 | 4.057 (270) |
+
+Each run takes 1–1.6 s. The first grid stopped at SGD 0.1, momentum 0.03 and Adam 0.003, all at the top edge, so one larger value was added for each and everything was rerun; the earlier rows reproduced exactly.
+
+**Time to reach the full-batch end point (4.128 MW)**
+
+| Optimiser | Epochs | Seconds |
+|---|---|---|
+| SGD (α 0.3) | 118 | 0.3 |
+| Momentum (α 0.03) | 119 | 0.3 |
+| Adam (α 0.003) | 70 | 0.3 |
+| Full-batch GD (α 0.1) | 20,000 | ≈ 20 |
+
+**Refit on the full training set, Adam α 0.003, 300 epochs (1.7 s)**
+
+| Model | Train RMSE | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|
+| 16 tanh units, Adam | 3.998 | **4.289** | 3.147 | 0.9363 |
+| 16 tanh units, full-batch GD (E16) | 4.081 | 4.351 | 3.241 | 0.9344 |
+| Polynomial, degree 5 (reference) | 3.921 | 4.267 | 3.113 | 0.9369 |
+
+Cold hours (actual − predicted): 7664 −46.33, 3383 −41.51, 7398 −33.23 MW.
+
+**Findings**
+1. **Mini-batches are the big win: about 60× faster.** All three mini-batch optimisers pass the full-batch end point in 0.3 s instead of about 20 s. In epochs, 70–120 instead of 20,000. Many cheap, slightly noisy steps beat one exact step.
+2. **Among the three, differences are small on this problem.** Adam reaches the target in the fewest epochs (70) and has the best final score (4.086), but momentum (4.103) and SGD (4.138) are close. With standardised inputs and target, the problem is already well scaled, which is the issue Adam's per-weight step sizes are designed to fix (§12.3). These are scores on **one** fold, so differences of a few hundredths of a MW aren't meaningful.
+3. **Noise sets the useful learning rate.** At large α the gap between "best" and "final" widens (SGD 0.3: 4.076 vs 4.138), and the SGD curve shows spikes up to 4.6 MW (left panel). With a fixed α, mini-batch noise never dies out. Momentum at α 0.1 (effective step about 1.0) was already too noisy. A learning rate that decreases over training, or averaging the last epochs, would address this.
+4. **Training isn't finished at 300 epochs.** Most best epochs fall in the last 10–60 epochs, so the curves are still drifting down. A faster optimiser doesn't change **what** the 16-unit network can learn, only how quickly it gets there.
+5. **On validation, the Adam-trained network (4.289) is now level with the degree-5 polynomial (4.267)** and 0.06 MW better than the same network trained by full-batch GD. It's still well behind kernel ridge (4.094) and XGBoost (3.422). Whether a larger or deeper network closes that gap, prediction R3, needs a proper architecture search with cross-validation (next step).
+6. **R6 so far:** cold hours missed by 33–46 MW again.
+
+**Limitations:** single fold and single seed; SGD's best α (0.3) is at the edge of its grid, though momentum at an effective step of 1.0 already performed worse, suggesting larger α wouldn't help.

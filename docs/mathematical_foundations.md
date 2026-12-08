@@ -821,3 +821,60 @@ A correct implementation gives about $10^{-8}$ or smaller; a bug typically gives
 ### 11.6 Non-convexity
 
 For a network with hidden layers, $J$ is **not convex**: there can be many minima and flat regions, and which one gradient descent reaches depends on the initial weights and the learning rate. There's no closed form and no guarantee of the global minimum. In practice, for small regression networks like this one, different seeds reach solutions of similar quality — how similar is what R5 tests.
+
+---
+
+## 12. Optimisers: mini-batch SGD, momentum and Adam (Step 4.2)
+
+All three methods below use the gradient $\mathbf g = \nabla J(\theta)$ from backpropagation (§11.3). They differ in **which rows** the gradient is computed on and **how** it's turned into a step.
+
+### 12.1 Mini-batch stochastic gradient descent (SGD)
+
+Full-batch gradient descent (§2) computes the exact gradient over all $n$ rows before every step. **Mini-batch SGD** shuffles the rows, cuts them into batches of $B$ rows, and takes one step per batch:
+
+$$
+\theta \leftarrow \theta - \alpha\, \mathbf g_B, \qquad \mathbf g_B = \nabla J_B(\theta) \text{ (the loss on one batch)}
+$$
+
+- One pass over all rows is an **epoch**. With $n = 5{,}358$ rows and $B = 64$, an epoch has 84 steps instead of 1.
+- $\mathbf g_B$ is an **unbiased but noisy** estimate of the full gradient. Its noise shrinks like $1/\sqrt B$.
+- **Why it's faster:** a batch of 64 rows already points roughly the right way, so 84 cheap, slightly noisy steps make far more progress than one exact step. The noise can also help the optimiser move off flat stretches.
+- **The cost:** with a fixed $\alpha$, the noise never fully dies out, so the loss keeps jittering near the minimum instead of settling exactly.
+
+### 12.2 Momentum
+
+Plain gradient descent zig-zags across narrow valleys and crawls along flat ones (§2: the step size is limited by the steepest direction). **Momentum** keeps a running average of past gradients, a "velocity":
+
+$$
+\mathbf v \leftarrow \beta\,\mathbf v + \mathbf g_B, \qquad \theta \leftarrow \theta - \alpha\,\mathbf v
+$$
+
+- Components that keep the same sign add up: along a consistent direction the step grows to about $\alpha/(1-\beta)$, which is $10\alpha$ for the usual $\beta = 0.9$.
+- Components that flip sign (zig-zag) cancel out.
+- Like a ball rolling downhill, it builds up speed along gentle slopes and damps oscillation across steep ones.
+
+### 12.3 Adam
+
+**Adam** (adaptive moment estimation) keeps two running averages per weight: of the gradient ($\mathbf m$, like momentum) and of its square ($\mathbf s$), and divides one by the root of the other:
+
+$$
+\mathbf m \leftarrow \beta_1\mathbf m + (1-\beta_1)\,\mathbf g, \qquad
+\mathbf s \leftarrow \beta_2\mathbf s + (1-\beta_2)\,\mathbf g\odot\mathbf g
+$$
+
+$$
+\hat{\mathbf m} = \frac{\mathbf m}{1-\beta_1^t}, \qquad \hat{\mathbf s} = \frac{\mathbf s}{1-\beta_2^t}, \qquad
+\theta \leftarrow \theta - \alpha\,\frac{\hat{\mathbf m}}{\sqrt{\hat{\mathbf s}} + \epsilon}
+$$
+
+(Default $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon = 10^{-8}$; $t$ counts steps.)
+
+- **Each weight gets its own step size.** Dividing by $\sqrt{\hat{\mathbf s}}$ (the typical gradient size for that weight) makes every step about $\alpha$ in size, whether the weight's gradients are tiny or large. That fixes the main weakness of plain gradient descent on badly scaled problems, the issue standardisation addressed in §2, now applied per weight.
+- **Bias correction** ($\div\,(1-\beta^t)$): $\mathbf m$ and $\mathbf s$ start at 0, so early on they underestimate the true averages. Dividing by $1-\beta^t$ removes that bias; it has no effect once $t$ is large.
+- On flat stretches the gradient is small but consistent, so $\hat{\mathbf m}/\sqrt{\hat{\mathbf s}}$ stays near ±1 and Adam keeps moving at full speed. Plain gradient descent slows to a crawl there (E16, finding 4).
+
+### 12.4 Comparing optimisers fairly
+
+- **Per epoch**, mini-batch methods take many more steps than full-batch descent for the same amount of arithmetic, so "steps" isn't a fair axis. Epochs (rows processed) and **wall-clock time** are.
+- Every optimiser has its own good learning rate, so each needs at least a rough choice of $\alpha$.
+- All start from the **same initial weights**, so differences come only from the optimiser.
