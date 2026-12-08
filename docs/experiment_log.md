@@ -1034,3 +1034,68 @@ Held-out minimum (25-epoch moving average): **3.880 MW near epoch 169**. Mean of
 | R4 | A large network without early stopping overfits | Held-out min 3.88 at ~epoch 170, then rises to 4.57 | ✅ Confirmed |
 | R5 | Seed std of val RMSE ≥ 0.03 MW | 0.071 MW | ✅ Confirmed |
 | R6 | Every network misses the 3 cold hours by > 25 MW | 33–49 MW so far | ✅ So far |
+
+## E19 — Early stopping and averaging networks (Step 4.4)
+
+**Script:** `scripts/network_ensemble.py` (about 10–13 minutes) · **Network:** 64 × 64 tanh, from scratch, Adam α 0.003, batch 64, up to 500 epochs · **Seeds:** 42, 1, 2, 3, 4 (initial weights + batch order) · **Early stopping:** in each fold, 10 % of the fitting rows (fixed split, seed 42) form a stopping set; the network trains on the other 90 % and keeps the weights from its best stopping-set epoch · **CV:** the same 5 folds as E11; fold scores use the **final** (or early-stopped) weights, not the last-10-epoch mean used in E18 · Validation used once, for the configuration chosen by CV
+**Theory:** mathematical_foundations.md §13 · **Figure:** `reports/figures/19_network_ensemble.png`
+
+![Early stopping and averaging](../reports/figures/19_network_ensemble.png)
+
+**1. Cross-validated RMSE (MW)**
+
+| Model | Fold 1 | Fold 2 | Fold 3 | Fold 4 | Fold 5 | Mean | SE |
+|---|---|---|---|---|---|---|---|
+| 64 × 64 fixed, seed 42 | 3.858 | 3.898 | 3.879 | 3.885 | 3.854 | 3.875 | 0.008 |
+| 64 × 64 fixed, one network (mean over 5 seeds) | 3.965 | 3.895 | 3.923 | 3.947 | 3.921 | 3.930 | 0.012 |
+| 64 × 64 early stop, seed 42 | 3.948 | 3.858 | 3.910 | 3.871 | 3.780 | 3.873 | 0.028 |
+| 64 × 64 early stop, one network (mean over 5 seeds) | 3.933 | 3.884 | 3.900 | 3.917 | 3.837 | 3.894 | 0.017 |
+| 128 × 128 early stop, seed 42 | 4.016 | 3.854 | 3.934 | 3.859 | 3.858 | 3.904 | 0.032 |
+| **64 × 64 fixed, average of 5** | 3.711 | 3.647 | 3.670 | 3.688 | 3.674 | **3.678** | 0.011 |
+| 64 × 64 early stop, average of 5 | 3.770 | 3.708 | 3.792 | 3.801 | 3.716 | 3.758 | 0.019 |
+| Polynomial d5 | 4.053 | 4.033 | 4.020 | 4.036 | 4.004 | 4.029 | 0.008 |
+| Kernel ridge | 3.883 | 3.814 | 3.798 | 3.899 | 3.858 | 3.850 | 0.020 |
+| XGBoost | 3.050 | 2.993 | 3.160 | 3.174 | 3.047 | 3.085 | 0.035 |
+
+Early-stopping epochs: 64 × 64, median 248 (range 100–472 over 25 runs); 128 × 128: 345, 131, 89, 86, 83.
+
+**Paired CV differences (mean, SE, folds where the first is better)**
+
+| Comparison | Difference (MW) | SE | Better on |
+|---|---|---|---|
+| Fixed average of 5 − kernel ridge | **−0.172** | 0.013 | 5/5 |
+| Fixed average of 5 − XGBoost | +0.593 | 0.034 | 0/5 |
+| Early-stop average of 5 − kernel ridge | −0.093 | 0.023 | 5/5 |
+| Early-stop average of 5 − XGBoost | +0.673 | 0.020 | 0/5 |
+| Early-stop average − fixed average | +0.080 | 0.016 | 0/5 |
+
+**2. CV RMSE of the average of the first M seeds**
+
+| M | 1 | 2 | 3 | 4 | 5 |
+|---|---|---|---|---|---|
+| Fixed 500 epochs | 3.875 | 3.749 | 3.714 | 3.692 | 3.678 |
+| Early stopping | 3.873 | 3.795 | 3.781 | 3.763 | 3.758 |
+
+**3. Validation: chosen by CV, 64 × 64 fixed, average of 5, refitted on the full training set**
+
+| | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|
+| Single networks (seeds 42, 1, 2, 3, 4) | 4.189, 4.160, 4.107, 4.160, 4.298 | — | — |
+| **Average of 5** | **3.953** | **2.688** | **0.9459** |
+| Kernel ridge (E15) | 4.094 | 2.865 | 0.9419 |
+| XGBoost (E14) | 3.422 | 2.165 | 0.9594 |
+
+These single-network scores and the average reproduce E18 exactly. Cold hours (actual − predicted): 7664 −48.53, 3383 −42.71, 7398 −33.21 MW.
+
+**Findings**
+1. **Averaging is the big gain.** Five 64 × 64 networks averaged score CV **3.678 MW**, 0.25 MW better than a typical single network (3.930) and **0.172 MW better than kernel ridge on every fold** (13 SE). The network family now sits between kernel ridge (3.850) and the Random Forest (3.331). It's still 0.59 MW behind XGBoost on every fold.
+2. **Most of the gain comes from the first few networks**, as §13.2 predicts: 3.875 → 3.749 from adding the second network, then smaller steps (3.714, 3.692, 3.678).
+3. **Early stopping doesn't help here.** For a single network it's slightly better on average (3.894 vs 3.930), but the averaged early-stopped networks are **worse** (3.758 vs 3.678, on every fold). Two reasons are plausible: each early-stopped network trains on 10 % fewer rows, and early stopping makes the networks more alike (smoother, less overfitted), so there's less seed-specific error for averaging to cancel. Averaging gained 0.25 MW for the fixed networks but only 0.14 MW for the early-stopped ones. That's the same logic as the Random Forest (§8.1): **averaging works best on low-bias, high-variance members**, which is why forests use fully grown trees.
+4. **A single seed can mislead.** Seed 42 alone scores 3.875 (fixed), but the mean over 5 seeds is 3.930. E18's architecture choice rested on seed 42, so its CV numbers were slightly lucky. R5 matters in practice.
+5. **A larger network doesn't help.** 128 × 128 with early stopping scores 3.904, no better than 64 × 64. That resolves the E18 grid-edge limitation for single networks. Its stopping epochs (83–345) are early, consistent with the overfitting seen in E18.
+6. **Validation agrees with CV:** the 5-network average scores 3.953 MW, 0.14 better than kernel ridge (4.094) and 0.53 behind XGBoost (3.422).
+7. **R6 holds:** the three cold hours are missed by 33–49 MW.
+
+**R3 revisited.** R3 was recorded for "the best small network". As a **single** network, the best result is still a tie with kernel ridge, so the verdict in E18 stands. **Averaging** five networks does beat kernel ridge, but it's a different model (an ensemble, like the Random Forest), so it's reported separately rather than used to change the verdict after the fact.
+
+**Limitations:** five seeds per configuration; a single fixed stopping split per fold; the learning rate and epoch budget were not re-tuned for early stopping. Averaging more than 5 networks wasn't tested; the M curve is flattening but hasn't stopped.

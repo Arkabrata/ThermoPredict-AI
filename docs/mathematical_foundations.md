@@ -878,3 +878,29 @@ $$
 - **Per epoch**, mini-batch methods take many more steps than full-batch descent for the same amount of arithmetic, so "steps" isn't a fair axis. Epochs (rows processed) and **wall-clock time** are.
 - Every optimiser has its own good learning rate, so each needs at least a rough choice of $\alpha$.
 - All start from the **same initial weights**, so differences come only from the optimiser.
+
+---
+
+## 13. Early stopping and averaging networks (Step 4.4)
+
+### 13.1 Early stopping
+
+A network trained for long enough fits the noise in its training rows: training error keeps falling while held-out error turns upward (E18, the 128 × 128 test). **Early stopping** keeps the weights from the epoch where held-out error was lowest.
+
+- It needs held-out rows to watch, and **those rows can't be the ones used to score the model**, or the score would be chosen to look good. Inside each CV fold, a further 10 % of the fitting rows is set aside as a **stopping set**. The network trains on the other 90 %, and the weights are kept from the epoch with the lowest stopping-set error. The fold's held-out rows are only used to score.
+- **Why it acts like regularisation:** weights start small and grow during training. Stopping early keeps them closer to their small starting values, similar in effect to the L2 penalty of Ridge (§4). For a linear model trained by gradient descent, the number of steps plays roughly the role of $1/\lambda$.
+- **The cost:** the network trains on 10 % fewer rows. Whether stopping gains more than that loses is an empirical question.
+
+### 13.2 Averaging networks trained with different seeds
+
+Different random seeds (initial weights and batch order) lead to different networks with similar accuracy but partly **different errors** (E18). Averaging $M$ such networks gives the same variance formula as bagging (§8.1):
+
+$$
+\operatorname{Var}\Big(\frac1M\sum_{m=1}^{M}\hat f_m(\mathbf x)\Big) = \rho\,\sigma^2 + \frac{1-\rho}{M}\,\sigma^2
+$$
+
+where $\sigma^2$ is the seed-to-seed variance of one network's prediction and $\rho$ the correlation between two networks' predictions.
+
+- The **seed-dependent part** of the error, $(1-\rho)\sigma^2$, shrinks like $1/M$: most of the gain comes from the first few networks.
+- Averaging **doesn't reduce bias**. If every network shares the same systematic error (a smooth surface where the truth is sharp, or the cold hours), the average shares it too.
+- The cost is $M$ times the training and prediction time.
