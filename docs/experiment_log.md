@@ -1163,3 +1163,33 @@ Cold hours (actual − predicted): 7664 −48.53, 3383 −41.72, 7398 −33.30 M
 | R5 | Seed std of val RMSE ≥ 0.03 MW | NumPy 0.071, PyTorch 0.050 | ✅ Confirmed |
 | R6 | Every network misses the 3 cold hours by > 25 MW | 33–49 MW in every run | ✅ So far |
 | R7 | NumPy gradients match PyTorch to 10⁻⁶ | 7 × 10⁻¹⁷ (64-bit), 6 × 10⁻⁸ (32-bit) | ✅ Confirmed |
+
+## E21 — Saving and reloading the served models (Step 5.1)
+
+**Script:** `scripts/train_final_models.py` (about 1 minute) · **Serving code:** `src/thermopredict/serving.py`, independent of `scripts/` (its own linear formula, XGBoost loader and tanh forward pass) · **Artefacts:** `artifacts/` (git-ignored; rebuilt by the script) · All three models fitted on the **training set only**, with the settings chosen earlier; validation used only to check. **The test set is not touched.**
+
+| Model | Settings (from) | File | Size |
+|---|---|---|---|
+| `linear` | Four-input normal equation (E03) | `linear.json` | 0.2 KB |
+| `xgboost` | Depth 6, η 0.03, subsample 0.8, 2,306 rounds, seed 42 (E14) | `xgboost.json` | 13.0 MB |
+| `network_ensemble` | Five 64 × 64 tanh networks, Adam 0.003, 500 epochs, seeds 42, 1, 2, 3, 4, with input and target scaling statistics (E19) | `network_ensemble.npz` | 186 KB |
+
+`metadata.json` records the feature order and units, the training-file SHA-256, the min and max of every input in the training set, library versions, the git commit, each model's settings, its CV RMSE (from the experiment log) and its validation scores (recomputed from the reloaded model).
+
+**Prediction S1: reloaded (serving code) vs in-memory (research code), 1,435 validation rows**
+
+| Model | Max \|difference\| | Bit-identical | Val RMSE | Val MAE | Val R² |
+|---|---|---|---|---|---|
+| linear | 1.1 × 10⁻¹³ MW | No | 4.739 | 3.649 | 0.9222 |
+| xgboost | 0 | Yes | 3.422 | 2.165 | 0.9594 |
+| network_ensemble | 0 (each of the 5 members too) | Yes | 3.953 | 2.688 | 0.9459 |
+
+All three validation scores match the logged values (E03, E14, E19). Loading all three models takes 0.37 s.
+
+**Why the linear model isn't bit-identical:** the saved weights round-trip **exactly** (checked: intercept and weights equal, and the research formula applied to the loaded weights gives identical predictions). The 10⁻¹³ MW comes only from the order of arithmetic: the research code computes $[1, \mathbf x]\,\theta$ as one dot product, while the serving code computes $b + \mathbf x\mathbf w$. Floating-point addition isn't associative, so the last digit can differ.
+
+**Findings**
+1. **S1 confirmed:** every reloaded model reproduces the training-time predictions to within 10⁻¹³ MW, far inside 10⁻⁶. XGBoost and the network average are bit-identical.
+2. **The sub-claim "bit-identical for the linear model" was wrong**, for a reason unrelated to saving: a different but equivalent formula rounds differently in the last digit. Bit-identity holds only when the arithmetic is done in the same order.
+3. **The scaling statistics are part of the network model.** They're saved in the same file as the weights, so the API can't accidentally standardise with different numbers (the failure S1 was designed to catch).
+4. **XGBoost's file is large** (13 MB as JSON, for 2,306 trees). That's fine for a local service; a binary format would be smaller if it ever mattered.

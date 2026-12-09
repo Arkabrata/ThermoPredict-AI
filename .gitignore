@@ -21,9 +21,11 @@ data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Models / artifacts
+# Models / artifacts (rebuilt by scripts/train_final_models.py)
 models/*.pkl
 models/*.joblib
+artifacts/*
+!artifacts/.gitkeep
 
 # OS / editor
 .DS_Store
