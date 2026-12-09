@@ -1193,3 +1193,52 @@ All three validation scores match the logged values (E03, E14, E19). Loading all
 2. **The sub-claim "bit-identical for the linear model" was wrong**, for a reason unrelated to saving: a different but equivalent formula rounds differently in the last digit. Bit-identity holds only when the arithmetic is done in the same order.
 3. **The scaling statistics are part of the network model.** They're saved in the same file as the weights, so the API can't accidentally standardise with different numbers (the failure S1 was designed to catch).
 4. **XGBoost's file is large** (13 MB as JSON, for 2,306 trees). That's fine for a local service; a binary format would be smaller if it ever mattered.
+
+## E22 — The FastAPI app and input validation (Step 5.2)
+
+**App:** `src/thermopredict/api.py` (FastAPI 0.166.0, Pydantic 2.14.4, uvicorn 0.56.0) · **Checks:** `scripts/check_api.py` (FastAPI's TestClient: real HTTP requests to the app in-process; server errors reported as status codes, not raised) · Validation rows only; **the test set is not touched.**
+
+**Endpoints**
+
+| Endpoint | Returns |
+|---|---|
+| `GET /health` | `status`, the loaded models, and when and from which commit the artefacts were built |
+| `GET /models` | Features, units, training rows, training range, and each model's settings, CV RMSE and validation scores (from `metadata.json`) |
+| `POST /predict` | `{AT, V, AP, RH, model?}` → `{model, PE_MW, inputs}`; `model` defaults to `xgboost` (best CV) |
+
+The request schema accepts **strict JSON numbers only** (no strings such as `"14.96"`, no booleans, no null), **finite numbers only**, and **no unknown fields** (so a misspelt `Rh` is an error rather than silently ignored). `model` must be one of the three served models.
+
+**Valid requests:** for three validation rows and every model, `/predict` returns exactly what the serving code returns when called directly (max difference 0 MW).
+
+**Prediction S5, first run: refuted.** With only the limits S5 named (RH in [0, 100.2], V > 0, AP > 0), 3 of 22 requests crashed with a 500, and 1 returned a 200 with a null prediction:
+
+| Request | Status | Cause |
+|---|---|---|
+| `AT` is NaN | 500 | Validation correctly rejected it, but FastAPI's 422 response echoes the bad input back, and NaN is not valid JSON, so **building the error response** crashed. |
+| `AT` = 1e400 (parsed as inf) | 500 | Same as above. |
+| `AT` = 1e308, `xgboost` | 500 | A finite float64, so it passed validation. XGBoost converts inputs to float32, where 1e308 is inf, and refuses the input. |
+| `AT` = 1e308, `linear` | 200, `PE_MW: null` | −1.97 × 1e308 overflows to −inf; Pydantic serialises inf as `null`. A silent wrong answer, arguably worse than a crash. |
+| `AT` = 1e308, `network_ensemble` | 200, 431.6 MW | tanh saturates, so the arithmetic stays finite (the number is still meaningless). |
+
+**Fixes**
+1. **Loose physical limits on every input**, rejecting values no plant could see while allowing unusual ones: AT −90 to 60 °C (Earth's records −89 and 57), V in (0, 200] cm Hg (training 25–82), AP 500–1,100 mbar (about 600 at 4,000 m; sea-level record 1,084), RH 0–100.2 %. Within these limits every model's arithmetic is finite. Inputs outside the **training** range are still accepted; flagging them is S2.
+2. **A validation-error handler** that converts NaN and ±inf in the echoed input to strings (`"nan"`), so the 422 can always be encoded.
+
+**Prediction S5, after the fixes: confirmed.** 0 server errors in 28 requests:
+
+| Kind of request | Count | Status |
+|---|---|---|
+| Missing fields, `{}`, no body, a JSON list, invalid JSON | 5 | 422 |
+| Not a number: null, `"14.96"`, `"hot"`, `true` | 4 | 422 |
+| NaN, 1e400 | 2 | 422, "Input should be a finite number" |
+| Outside the physical limits: RH −1 / 100.3, V 0, AP −5 / 1,200, AT 60.01, AT 1e308 (three models) | 9 | 422, naming the field and the limit |
+| Misspelt field `Rh`, unknown model `svr` | 2 | 422 |
+| Every model at two corners of the physical limits | 6 | 200, finite prediction |
+
+**Real server:** `uvicorn thermopredict.api:app --app-dir src` started (models loaded) in 1.9 s and answered `/health`, `/predict` (200 and 422) and `/docs` (the interactive documentation FastAPI generates) over HTTP.
+
+**Findings**
+1. **S5 was refuted as first built and confirmed after two fixes.** Validating each field wasn't enough: one crash came from the *error response itself* (echoing a NaN), and another came from a value that's valid as a float64 but not as XGBoost's float32.
+2. **"Finite" isn't the same as "safe":** a finite input can still produce an infinite output (linear) or be refused by a library (XGBoost). Physical limits close this gap, because bounded inputs give bounded outputs for all three models.
+3. **A silent `null` is worse than a crash.** The linear model's −inf became a 200 with `PE_MW: null`, which a client could easily misread. Checking every response, not just the status code, is what exposed it.
+4. **Preview of S2:** at the corners of the physical limits, the three models give 626 / 479 / 462 MW (corner 1, the coldest corner) and 386 / 438 / 448 MW (corner 2, the hottest corner). Training PE runs from 420.26 to 495.76 MW, so the linear model's 626 and 386 MW lie far outside anything observed, while XGBoost and the network average stay inside that range. All three are extrapolating, which is exactly why S2 calls for an out-of-range flag.

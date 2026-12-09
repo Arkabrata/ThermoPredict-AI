@@ -1,0 +1,117 @@
+"""FastAPI app serving the saved models (Phase 5).
+
+Endpoints
+  GET  /health    is the service up, and which artefacts did it load?
+  GET  /models    the served models, their settings and their CV / validation scores
+  POST /predict   predict PE (MW) for one set of inputs
+
+Run from the project root:
+    uvicorn thermopredict.api:app --app-dir src
+
+The models are loaded once, at start-up, from artifacts/ (or from the folder in
+the THERMOPREDICT_ARTIFACTS environment variable). Nothing here reads data files.
+"""
+
+from contextlib import asynccontextmanager
+import math
+import os
+from pathlib import Path
+from typing import Literal
+
+import numpy as np
+from fastapi import FastAPI
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+
+from . import FEATURES, serving
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+ARTIFACTS = Path(os.environ.get("THERMOPREDICT_ARTIFACTS", PROJECT_ROOT / "artifacts"))
+
+ModelName = Literal["linear", "xgboost", "network_ensemble"]
+STATE = {}                         # filled at start-up: models, metadata
+
+
+@asynccontextmanager
+async def lifespan(app):
+    STATE["models"], STATE["meta"] = serving.load_all(ARTIFACTS)
+    yield
+    STATE.clear()
+
+
+app = FastAPI(title="ThermoPredict-AI", version="0.5.0", lifespan=lifespan,
+              description="Predicts the net electrical output (PE, MW) of a combined cycle "
+                          "power plant from ambient temperature, exhaust vacuum, ambient "
+                          "pressure and relative humidity.")
+
+
+def _json_safe(obj):
+    """Replace NaN and ±inf (not valid JSON) by strings, recursively."""
+    if isinstance(obj, float) and not math.isfinite(obj):
+        return str(obj)
+    if isinstance(obj, dict):
+        return {k: _json_safe(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_json_safe(v) for v in obj]
+    return obj
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request, exc):
+    """FastAPI's default 422, except that it can echo back a NaN or inf input
+    (the default handler crashes with a 500 trying to encode one)."""
+    return JSONResponse(status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))})
+
+
+# ------------------------------------------------------------ request / response schemas
+
+def number(description, **limits):
+    """A required JSON number: strict (no strings or booleans), finite (no NaN or inf)."""
+    return Field(..., description=description, strict=True, allow_inf_nan=False, **limits)
+
+
+# Physical limits: deliberately loose. They reject values no plant could see (which
+# also keeps every model's arithmetic finite), not merely unusual ones; inputs
+# outside the *training* range are allowed and are prediction S2's concern.
+class PredictRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")       # a misspelt field is an error, not ignored
+
+    AT: float = number("Ambient temperature, °C (Earth's records: −89 to 57)", ge=-90, le=60)
+    V: float = number("Exhaust vacuum, cm Hg (training data: 25–82)", gt=0, le=200)
+    AP: float = number("Ambient pressure, mbar (about 600 at 4,000 m; sea-level record 1,084)",
+                       ge=500, le=1100)
+    RH: float = number("Relative humidity, % (sensor tolerance above 100)", ge=0, le=100.2)
+    model: ModelName = "xgboost"
+
+
+class PredictResponse(BaseModel):
+    model: ModelName
+    PE_MW: float
+    inputs: dict[str, float]
+
+
+# ------------------------------------------------------------ endpoints
+
+@app.get("/health")
+def health():
+    meta = STATE["meta"]
+    return {"status": "ok", "models": list(STATE["models"]),
+            "artefacts_created_utc": meta["created_utc"], "artefacts_git_commit": meta["git_commit"]}
+
+
+@app.get("/models")
+def models():
+    meta = STATE["meta"]
+    return {"features": meta["features"], "target": meta["target"], "units": meta["units"],
+            "training_rows": meta["training_data"]["rows"],
+            "training_range": meta["training_range"],
+            "models": meta["models"]}
+
+
+@app.post("/predict", response_model=PredictResponse)
+def predict(req: PredictRequest):
+    x = np.array([[getattr(req, f) for f in FEATURES]])
+    pe = float(STATE["models"][req.model].predict(x)[0])
+    return {"model": req.model, "PE_MW": pe, "inputs": {f: getattr(req, f) for f in FEATURES}}
