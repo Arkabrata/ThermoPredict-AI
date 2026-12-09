@@ -1242,3 +1242,48 @@ The request schema accepts **strict JSON numbers only** (no strings such as `"14
 2. **"Finite" isn't the same as "safe":** a finite input can still produce an infinite output (linear) or be refused by a library (XGBoost). Physical limits close this gap, because bounded inputs give bounded outputs for all three models.
 3. **A silent `null` is worse than a crash.** The linear model's −inf became a 200 with `PE_MW: null`, which a client could easily misread. Checking every response, not just the status code, is what exposed it.
 4. **Preview of S2:** at the corners of the physical limits, the three models give 626 / 479 / 462 MW (corner 1, the coldest corner) and 386 / 438 / 448 MW (corner 2, the hottest corner). Training PE runs from 420.26 to 495.76 MW, so the linear model's 626 and 386 MW lie far outside anything observed, while XGBoost and the network average stay inside that range. All three are extrapolating, which is exactly why S2 calls for an out-of-range flag.
+
+## E23 — Outside the training range, and the out-of-range flag (Step 5.3)
+
+**Script:** `scripts/extrapolation.py` (seconds) · **Figure:** `reports/figures/21_extrapolation.png` · **App change:** `/predict` now also returns `in_training_range` and `out_of_range` · Uses the saved models; training data only for medians and the figure; validation rows only for the flag count. **The test set is not touched.**
+
+![Extrapolation](../reports/figures/21_extrapolation.png)
+
+**Method:** sweep one input over the API's whole accepted range (2,001 points plus the two training edges), holding the other three at their training medians (AT 20.345, V 52.05, AP 1012.91, RH 74.965). For each side of the training range, measure the *spread* (max − min) of each model's predictions over all points beyond the edge.
+
+**Prediction S2: spread of predictions beyond the training edge (MW)**
+
+| Input | Side | Beyond (from → to) | Linear | XGBoost | Network average |
+|---|---|---|---|---|---|
+| AT | below | −90 → 2.34 | 183.850 | **0** | 4.754 |
+| AT | above | 37.11 → 60 | 45.574 | **0** | 2.303 |
+| V | below | 0.01 → 25.36 | 5.839 | **0** | 4.171 |
+| V | above | 81.56 → 200 | 27.279 | **0** | 2.849 |
+| AP | below | 500 → 992.89 | 23.608 | **0** | 6.695 |
+| AP | above | 1033.3 → 1100 | 3.195 | **0** | 6.231 |
+| RH | below | 0 → 26.3 | 4.188 | **0** | 1.186 |
+| RH | above | 100.15 → 100.2 | 0.008 | **0** | 0.003 |
+
+XGBoost is **exactly** constant (every grid point equal) beyond all eight edges.
+
+**The flag (through the API):** an input is out of range if it lies outside the training [min, max], inclusive.
+
+| Request | `in_training_range` | Flagged |
+|---|---|---|
+| Validation row 0 | true | — |
+| AT = 37.11 (the training max) | true | — |
+| AT = 37.12 | false | AT |
+| AT = 45, RH = 15 | false | AT and RH |
+| AT = 1 | false | AT |
+
+On the 1,435 validation rows, **3 are flagged (0.21%)**: RH 25.89, AT 1.81 and RH 100.16, each just past an edge. That's what chance predicts: a new row from the same distribution falls past a given training extreme with probability about 1/(6,698 + 1), so across 8 edges and 1,435 rows we expect about 8 × 1,435 / 6,699 ≈ 1.7 flagged rows (ties and rows past two edges aside).
+
+The Step 5.2 request checks (`check_api.py`) give output identical to E22 with the new response fields.
+
+**Findings**
+1. **S2 confirmed for XGBoost and the linear model.** Every tree splits on values seen in training, so past the last split each tree lands in the same leaf: the prediction is exactly flat, in every direction. The linear model keeps its slope. Its AT prediction reaches 531 MW at −18 °C and 378 MW at 58 °C, both outside the 420–496 MW the plant produced in training.
+2. **The networks need a nuance, which S2 didn't anticipate:** they do keep changing, but they **bend towards flat**. Each tanh unit saturates as its input grows, so a tanh network tends to a constant far from the data, much more slowly than XGBoost. Over the 92 °C below the AT range, the network average changes by 4.8 MW, against 184 MW for the linear model.
+3. **The three models disagree most where they know least.** For AT just past 37.11 °C, XGBoost holds at 444 MW, the network average drifts to 435 MW and the linear model falls past 420 MW. No model is "right" there, because the training data say nothing. That's why the API returns the flag with every prediction rather than choosing one behaviour.
+4. **XGBoost goes flat before the edge**, from about AT 4 °C and RH 34 %, because few training rows lie in those tails and no split was made there. A min–max flag doesn't catch this sparse region inside the range.
+5. **Limitation of the flag:** it checks each input on its own (a box). It can't see combinations that never occurred together, such as a hot day with a very low exhaust vacuum (AT and V are correlated at +0.84), while each value is individually in range. A joint check, such as the distance to the nearest training rows, would catch those. It isn't built.
+6. Inside the training range, the one-input slices show XGBoost's step-function shape: jagged, with narrow dips such as about 8 MW near AP 1,023 mbar. The network average is smooth. Slices through the medians show only one line through four-dimensional space, so they illustrate shape, not accuracy.

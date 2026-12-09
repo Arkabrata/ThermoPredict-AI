@@ -57,7 +57,8 @@ ThermoPredict-AI/
     ├── network_ensemble.py   # Early stopping and averaging networks, by CV
     ├── pytorch_network.py    # The same network in PyTorch, checked against NumPy
     ├── train_final_models.py # Trains and saves the models the API serves
-    └── check_api.py          # Sends valid and invalid requests to the API
+    ├── check_api.py          # Sends valid and invalid requests to the API
+    └── extrapolation.py      # Models outside the training range; the out-of-range flag
 ```
 
 ## Getting started
@@ -88,6 +89,7 @@ python scripts/network_ensemble.py   # early stopping + averaging (~13 min)
 python scripts/pytorch_network.py    # PyTorch version + gradient check (~17 min)
 python scripts/train_final_models.py # train + save served models → artifacts/ (~1 min)
 python scripts/check_api.py          # request checks against the API (seconds)
+python scripts/extrapolation.py      # outside the training range (seconds)
 ```
 
 Serve the models (after `train_final_models.py`), then open http://127.0.0.1:8000/docs:
@@ -128,6 +130,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
 - [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
   - [x] Train, save and reload the served models (linear, XGBoost, network average)
   - [x] FastAPI app with input validation: `/health`, `/models`, `/predict`
+  - [x] Out-of-range flag on every prediction (inputs outside the training min–max)
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 

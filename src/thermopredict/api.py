@@ -86,10 +86,34 @@ class PredictRequest(BaseModel):
     model: ModelName = "xgboost"
 
 
+class OutOfRange(BaseModel):
+    feature: str
+    value: float
+    training_min: float
+    training_max: float
+
+
 class PredictResponse(BaseModel):
     model: ModelName
     PE_MW: float
     inputs: dict[str, float]
+    in_training_range: bool = Field(description="True if every input lies within the min–max "
+                                                "of the training data (inclusive)")
+    out_of_range: list[OutOfRange] = Field(description="Inputs outside the training range; the "
+                                                       "prediction is an extrapolation for these")
+
+
+def out_of_range(inputs, training_range):
+    """Inputs outside [min, max] of the training data, one feature at a time.
+
+    This is a per-feature (box) check: it cannot see combinations that never occur
+    together in training (e.g. a hot day with a very low exhaust vacuum) while each
+    value is individually in range.
+    """
+    return [{"feature": f, "value": v, "training_min": training_range[f]["min"],
+             "training_max": training_range[f]["max"]}
+            for f, v in inputs.items()
+            if not training_range[f]["min"] <= v <= training_range[f]["max"]]
 
 
 # ------------------------------------------------------------ endpoints
@@ -114,4 +138,7 @@ def models():
 def predict(req: PredictRequest):
     x = np.array([[getattr(req, f) for f in FEATURES]])
     pe = float(STATE["models"][req.model].predict(x)[0])
-    return {"model": req.model, "PE_MW": pe, "inputs": {f: getattr(req, f) for f in FEATURES}}
+    inputs = {f: getattr(req, f) for f in FEATURES}
+    flags = out_of_range(inputs, STATE["meta"]["training_range"])
+    return {"model": req.model, "PE_MW": pe, "inputs": inputs,
+            "in_training_range": not flags, "out_of_range": flags}
