@@ -34,3 +34,6 @@ artifacts/*
 
 # Local tool configuration (machine-specific paths)
 .claude/
+
+# Report drafts (the final PDF is committed when the report is finished)
+report/*_draft.pdf
