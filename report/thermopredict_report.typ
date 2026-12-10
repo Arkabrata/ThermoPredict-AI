@@ -1,7 +1,8 @@
 // ThermoPredict-AI — technical report (Phase 7).
-// Build from the project root:  typst compile --root . report/thermopredict_report.typ
-// Step 7.2: OUTLINE ONLY. Each section states its page budget and planned content;
-// the text is written in later steps.
+// Build from the project root (figures and tables first):
+//   python report/make_figures.py && python report/make_tables.py
+//   typst compile --root . --input commit=$(git rev-parse --short HEAD) \
+//     report/thermopredict_report.typ report/thermopredict_report.pdf
 
 #set document(title: "ThermoPredict-AI: Predicting a Combined Cycle Power Plant's Output", author: "ThermoPredict-AI")
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2.4cm), numbering: "1")
@@ -11,11 +12,6 @@
 #show heading.where(level: 1): it => block(above: 1.6em, below: 0.9em, text(size: 13pt, it))
 #import "predictions.typ": prediction-table, prediction-counts
 
-// A visible planning note (removed as each section is written).
-#let plan(pages, body) = block(
-  width: 100%, inset: 9pt, radius: 4pt, fill: luma(245), stroke: 0.5pt + luma(200),
-  [#text(size: 9pt, fill: luma(90))[*Plan · about #pages* \ #body]],
-)
 
 #align(center)[
   #v(1.5cm)
@@ -23,18 +19,30 @@
   #v(0.2em)
   #text(size: 13pt)[Predicting a combined cycle power plant's net electrical output \ from four ambient measurements]
   #v(0.8em)
-  #text(size: 10pt, fill: luma(80))[Technical report · outline draft]
+  #text(size: 10pt, fill: luma(80))[Technical report · December 2026 · built from commit
+  #raw(sys.inputs.at("commit", default: "(not recorded)"))]
   #v(1cm)
 ]
 
-#plan[0.5 page (abstract)][
-  The problem in two sentences; the method (eight models from four families, several written from scratch and
-  checked against libraries; model choice by 5-fold cross-validation; a test set used once).
-  The headline result: XGBoost, test RMSE *2.926 MW* (95% CI 2.73–3.14), R² 0.970, against 16.94 MW
-  for predicting the mean. The practice that frames the report: *39 predictions written down
-  before their results*, with the exact count of each verdict (tallied in the prediction-record step)
-  and the refuted ones reported. The served system (API +
-  dashboard) in one sentence.
+#block(inset: (x: 1.2cm))[
+  #set text(size: 9.8pt)
+  #set par(justify: true)
+  *Abstract.* This report predicts the net hourly electrical output of a combined cycle power
+  plant from four ambient measurements (temperature, exhaust vacuum, pressure and humidity), using
+  9,568 hours of full-load operation from a public dataset. Eight models from four families
+  (linear and polynomial regression, kernel methods, neural networks and tree ensembles) were
+  compared on the same five cross-validation folds of a 70% training split. Their key parts were
+  implemented from scratch and checked against reference libraries, agreeing to $10^(-6)$ or
+  better. On a held-out test set used once, the best model, XGBoost, reaches an RMSE of
+  *2.926 MW* (95% interval 2.73–3.14), MAE 2.160 MW and $R^2 = 0.970$, against 16.94 MW for
+  predicting the mean. The ranking chosen by cross-validation held, and cross-validation was a
+  closer guide to test performance than a single validation split. The models diverge sharply
+  outside the conditions they were trained on, so the served system flags such inputs. Throughout
+  the work, 39 predictions were written down before their results: #prediction-counts.at("Confirmed")
+  were confirmed, #prediction-counts.at("Confirmed, qualified") confirmed with qualifications,
+  #prediction-counts.at("Partly refuted") partly refuted, #prediction-counts.at("Refuted") refuted
+  and #prediction-counts.at("Not tested") left untested. The chosen models are served by a tested
+  web API and dashboard, which are shown to reproduce the evaluated predictions exactly.
 ]
 
 = Introduction
@@ -47,7 +55,8 @@ how well the condenser holds its vacuum. Predicting that output from a handful o
 measurements is useful for planning and for spotting a plant that underperforms its conditions.
 
 This report studies that prediction on a public dataset: 9,568 hourly averages from one plant
-at full load, 2006–2011 (UCI Machine Learning Repository, dataset 294). The task is a regression:
+at full load, 2006–2011 (UCI Machine Learning Repository, dataset 294 @uci_ccpp @tufekci2014).
+The task is a regression:
 predict the net electrical output *PE* (MW) from ambient temperature *AT* (°C), exhaust vacuum
 *V* (cm Hg), ambient pressure *AP* (mbar) and relative humidity *RH* (%).
 
@@ -161,8 +170,8 @@ correlated inputs. The remaining sections show how far each family of models get
 = Models
 
 Eight models from four families reach the final comparison. Each family was built up step by step,
-with the key parts written from scratch in NumPy and checked before a library version was used
-for tuning. Settings were chosen by 5-fold CV throughout (Section 2.2).
+with the key parts written from scratch in NumPy and checked before a library version
+(scikit-learn @pedregosa2011, XGBoost @chen2016 or PyTorch) was used for tuning. Settings were chosen by 5-fold CV throughout (Section 2.2).
 
 == Linear models
 
@@ -189,12 +198,12 @@ split to minimise the summed squared error of the two halves. A single tree appr
 temperature effect with a staircase and is worse than the polynomial (best CV 4.114 MW). Its
 strength appears when many trees are combined.
 
-A *Random Forest* averages 300 deep trees, each grown on a bootstrap sample and choosing each split
+A *Random Forest* @breiman2001 averages 300 deep trees, each grown on a bootstrap sample and choosing each split
 from 2 randomly chosen inputs. Averaging $M$ predictors whose errors have variance $sigma^2$ and
 pairwise correlation $rho$ gives variance $rho sigma^2 + (1 - rho) sigma^2 \/ M$, so decorrelated
 trees average away much of their variance. The forest reaches CV 3.331 MW.
 
-*Gradient boosting* instead grows trees in sequence, each fitted to the errors of the model so far:
+*Gradient boosting* @friedman2001 instead grows trees in sequence, each fitted to the errors of the model so far:
 $ F_m (bold(x)) = F_(m-1) (bold(x)) + eta thin h_m (bold(x)), quad
   h_m approx "argmin"_h sum_i (y_i - F_(m-1) (bold(x)_i) - h(bold(x)_i))^2 . $
 A small learning rate $eta$ needs more trees but overfits far less (@fig-boosting, left). The tuned
@@ -232,7 +241,7 @@ $ bold(h)^((l)) = tanh(W^((l)) bold(h)^((l-1)) + bold(b)^((l))), quad
 trained on standardised inputs and target to minimise $J = 1/(2n) sum_i (hat(y)_i - y_i)^2$, with
 gradients from backpropagation. Plain gradient descent, mini-batch SGD, momentum and Adam were all
 written from scratch; mini-batches of 64 reached the full-batch solution about 60 times faster, and
-Adam ($alpha = 0.003$) was used from then on. CV chose two hidden layers of 64 units, trained for 500
+Adam @kingma2015 ($alpha = 0.003$) was used from then on. CV chose two hidden layers of 64 units, trained for 500
 epochs.
 
 A single network is a good smooth model, not a better one: CV 3.930 MW on average over five random
@@ -597,25 +606,57 @@ Phase 2 study of gradient descent had already shown the mechanism, so it was lef
 claimed.
 
 = Limitations and future work
-#plan[0.75 page][
-  No timestamps, so no forecasting claims; one dataset, one plant; a single train/test split
-  (1,435 test hours); the out-of-range check is per input, not joint; no prediction intervals;
-  the service isn't production-ready (no authentication or monitoring); browser checks were
-  scripted by hand. Future: prediction intervals (e.g. quantile boosting or conformal), a joint
-  out-of-distribution check, Playwright tests.
-]
+
+*What the data can support.* The hours carry no timestamps and were shuffled, so the results say
+how well the models interpolate between conditions the plant has seen, not how well they would
+forecast future hours; seasonal drift and equipment ageing are invisible here. The data come from
+one plant at full load and contain only four inputs. The three hours that every model missed by
+31–49 MW (Section 6.2) suggest that some operating state is not recorded at all.
+
+*How much the numbers can be trusted.* The final scores come from one split and 1,435 test hours:
+XGBoost's 95% interval spans about ±0.2 MW. Six test hours have an exact duplicate in the training
+set (0.42%), a small leakage that was reported rather than removed. The search over model settings
+was finite: networks used only $tanh$ units and five seeds, the network learning rate was chosen on
+one fold, and SVR's best kernel width sat at the edge of its grid. One prediction (R2) was not
+tested.
+
+*What the system does not do.* Predictions are single numbers, without intervals. The
+out-of-range flag checks each input separately and misses unusual combinations. The service has
+no authentication, rate limiting or monitoring, and the dashboard's browser checks were scripted
+by hand rather than run as automated tests.
+
+*Next steps.* The most useful extensions would be (1) prediction intervals, for example by
+conformal prediction or quantile boosting, so that each prediction states its own uncertainty;
+(2) a joint out-of-distribution check, such as the distance to the nearest training hours;
+(3) a time-ordered evaluation, if timestamped data become available; (4) plant records for the
+three unexplained hours; and (5) automated browser tests (for example with Playwright).
 
 = Reproducibility
-#plan[0.5 page][
-  Environment and versions; commands that rebuild every number (split, scripts, artefacts,
-  tests, report); data and test-file hashes; where each experiment is logged (E01–E32).
-]
 
-#plan[References: about 0.5 page][
-  UCI dataset (Tüfekci 2014 and Kaya et al. 2012), XGBoost (Chen & Guestrin 2016), Random Forests
-  (Breiman 2001), Adam (Kingma & Ba 2015), Xavier initialisation (Glorot & Bengio 2010),
-  scikit-learn, FastAPI. To be checked against the original sources before inclusion.
-]
+Every number in this report is produced by code in the project repository, and every experiment
+is logged with its setup and output (E01–E32 in `docs/experiment_log.md`).
+
+*Environment.* Python 3.12.16 with NumPy 2.5.5, pandas 3.1.2, scikit-learn 1.9.1, XGBoost 3.4.1,
+PyTorch 2.15.0, FastAPI 0.166.0 and pytest 9.2.0 (all pinned in `requirements.txt`); Node 24.10 with
+React 19.3.1, TypeScript 7.0.2 and Vite 8.4.2 (pinned in `frontend/package-lock.json`); Typst 0.15.1
+for this report.
+
+*Data.* The split is produced by `scripts/split_data.py` (seed 42). SHA-256 fingerprints:
+#block(inset: (left: 1em), above: 0.6em, below: 0.6em, text(size: 8.5pt)[
+  training file #h(0.6em) #raw("7d0fdbc0307bff2ac5960481de7126f58e01a76c61042403378d5f54dd7167c6") \
+  test file #h(2.05em) #raw("3bf1f1d6d34342b039a984a9eb0530735ce138144666ee8dd77d19de59cd16b1")
+])
+
+*Rebuilding.* `scripts/train_final_models.py` rebuilds the served models (byte-identical files);
+`python -m pytest` runs the 112 tests; `scripts/final_evaluation.py --set val` repeats the dry run.
+The test evaluation itself refuses to run a second time; its results are in
+`reports/final_test_results.json`. This document is built by `report/make_figures.py`,
+`report/make_tables.py` and Typst, from the commit shown on its first page.
+
+#{
+  set text(size: 9pt)
+  bibliography("references.bib", title: "References", style: "ieee")
+}
 
 #pagebreak(weak: true)
 #heading(numbering: none)[Appendix A. Every prediction and its verdict]
