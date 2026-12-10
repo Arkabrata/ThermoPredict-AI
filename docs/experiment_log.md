@@ -1500,3 +1500,42 @@ After restoring: the TypeScript build is clean and the drift tests pass. In the 
 2. **The contract has two halves, and both are now checked.** The build catches a dashboard that disagrees with the schema; the drift test catches a schema that disagrees with the API (someone changed the API and didn't regenerate).
 3. **Making the contract explicit exposed loose spots on both sides:** two untyped endpoints in the API, and two unchecked assumptions in the dashboard. Each was invisible while the types were written by hand.
 4. **A dependency's constraints can rule out the standard tool.** Choosing TypeScript 7 (the Vite template's default) excluded every generator that relies on TypeScript's JavaScript API. A small generator that rejects anything it doesn't understand was a safer choice than forcing an incompatible install.
+
+## E30 — The sweep chart (Step 6.5)
+
+**Code:** `frontend/src/SweepChart.tsx` (hand-built SVG; no chart library) · **API change:** `/models` also returns `accepted_range`, the physical limits `/predict` enforces, read from the request schema; types regenerated (`scripts/export_openapi.py`) · **Tests:** 4 new (published limits = enforced limits), 96 in all · **The test set is not touched.**
+
+**What it shows:** the dashboard version of figure 21. Choose one input (AT, V, AP or RH); it's swept over 200 evenly spaced points from 15% below to 15% above its training range, clipped to what the API accepts. The other three inputs are held at the prediction panel's values. Each served model is called once with `/predict/batch` (200 rows), so a sweep is 3 requests. The chart shades the training range, marks the current value with a dashed line, and shows a crosshair with a tooltip on hover (including "outside the training range"). Every change is timed from the requests' start until React has written the new chart into the page.
+
+**Design (dataviz method):** colour follows the model, never its rank (linear = slot 1 blue, XGBoost = slot 2 orange, network average = slot 3 aqua), from the reference palette's first three slots. These were validated with the palette script against this dashboard's own card surfaces: light (`#ffffff`) passes every check, with a contrast warning for aqua (2.82 : 1) that requires relief; dark (`#292524`) passes all checks. The relief is **direct labels at the line ends** (nudged apart when they'd collide) in addition to the legend. Lines are 2 px with a surface-coloured halo; the grid and axes are recessive; one y-axis. On narrow screens the direct labels give way to the legend.
+
+**Why `accepted_range`:** the RH sweep would run to 111% (training max + 15%), which the API rejects (limit 100.2). Rather than copy the API's limits into the dashboard, `/models` now publishes them, read from the same `Field(ge=…, le=…)` declarations that enforce them. A test checks each published limit against `/predict` (at the limit, and 10⁻⁹ either side). The prediction panel's sliders now use them too, so a slider can no longer produce a value the API refuses (before, the RH slider went up to 111).
+
+**Two bugs found while testing**
+
+1. **The RH sweep always failed.** The last grid point, `lo + (hi − lo) × 199 / 199`, came out as **100.20000000000002**, one unit in the last place above the API's limit, and the API correctly rejected row 199 (`rows.199.RH: Input should be less than or equal to 100.2`). It's the same rounding effect as E21 and E24, but here it changes behaviour, not just the 13th decimal. Fixed by making both ends of the grid exact (`hi` for the last point, never above `hi` for any).
+2. **The first timing measurement was wrong.** It waited for the next animation frame, and the Browser pane was hidden, so frames were throttled: about 730 ms per update while the requests took about 31 ms, and runs that never finished measuring. Now the timing stops when React has committed the chart (a layout effect, written straight to its label rather than through state). The paint follows on the next frame, about 16 ms later on a visible page.
+
+**Prediction T5, speed:** 20 sweeps (all four inputs, with and without input changes) after the fixes, pane hidden:
+
+| | Median | 95th percentile | Max |
+|---|---|---|---|
+| Request start → chart in the page | 27.5 ms | 35 ms | 125 ms |
+| Of which, the 3 batch requests | 23.5 ms | — | 123 ms |
+
+19 of 20 updates were under 100 ms. The one outlier (125 ms) spent 123 ms waiting for the requests, not rendering. Not included: the deliberate 150 ms pause after the last keystroke, and the final paint.
+
+**Prediction T5, exactness (and T2):** with the other inputs at the training medians (AT 20.345, V 52.05, AP 1012.91, RH 74.965, as in figure 21), the browser's sweep data was fingerprinted (SHA-256 of the raw 64-bit values). Python rebuilt the same grids with the same arithmetic and predicted with the serving code:
+
+| Input | x grid | linear | XGBoost | network average |
+|---|---|---|---|---|
+| AT, V, AP, RH | identical | identical | identical | identical |
+
+**All 12 sweeps (2,400 predictions) are bit-identical** to the Python serving code. XGBoost has exactly one distinct value beyond each training edge, as in E23 (for example 23 points below and 23 above for AT; 26 below for RH; above RH's edge only the final point at 100.2 lies outside).
+
+**Findings**
+1. **T5 confirmed for exactness; for speed, confirmed at the median and 95th percentile, with 1 of 20 updates over 100 ms** (125 ms, from the requests). Rendering 600 points in SVG is not the cost; the requests are.
+2. **T2 confirmed:** 2,400 values parsed by the browser are bit-identical to Python's. JSON carries 64-bit floats exactly between the two languages.
+3. **A last-digit rounding error can change behaviour** when a value is checked against a limit: a grid meant to end at 100.2 ended just above it, and the API's (correct) strict check rejected the whole sweep. Endpoints that matter should be set exactly, not computed.
+4. **Measure with a clock that the environment doesn't distort.** Frame-based timing on a hidden page measured the browser's throttling, not the dashboard.
+5. **Limitation:** like E28, these were scripted browser checks, not an automated test runner.

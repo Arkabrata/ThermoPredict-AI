@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import SweepChart from './SweepChart'
 import {
   ApiError,
   postJson,
@@ -88,6 +89,9 @@ export default function PredictionPanel({ info }: { info: ModelsResponse }) {
         {FEATURES.map((f) => {
           const { min, max } = range[f]
           const pad = 0.15 * (max - min)
+          const accepted = info.accepted_range[f]          // the slider never offers a value the API rejects
+          const sliderMin = Math.max(round(min - pad), accepted.min)
+          const sliderMax = Math.min(round(max + pad), accepted.max)
           return (
             <div key={f} className={`input-row${flagged.has(f) ? ' outside' : ''}`}>
               <label htmlFor={`in-${f}`}>
@@ -96,8 +100,8 @@ export default function PredictionPanel({ info }: { info: ModelsResponse }) {
               <input
                 type="range"
                 aria-label={`${f} slider`}
-                min={round(min - pad)}
-                max={round(max + pad)}
+                min={sliderMin}
+                max={sliderMax}
                 step="any"
                 value={Number.isFinite(parsed[f]) ? parsed[f] : min}
                 onChange={(e) => setText({ ...text, [f]: String(round(Number(e.target.value))) })}
@@ -155,6 +159,7 @@ export default function PredictionPanel({ info }: { info: ModelsResponse }) {
           )
         })}
       </div>
+      <SweepChart info={info} models={models} inputs={requestKey ? parsed : null} />
     </div>
   )
 }

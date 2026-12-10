@@ -140,6 +140,35 @@
   },
   "components": {
     "schemas": {
+      "AcceptedRange": {
+        "properties": {
+          "min": {
+            "type": "number",
+            "title": "Min"
+          },
+          "max": {
+            "type": "number",
+            "title": "Max"
+          },
+          "min_exclusive": {
+            "type": "boolean",
+            "title": "Min Exclusive"
+          },
+          "max_exclusive": {
+            "type": "boolean",
+            "title": "Max Exclusive"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min",
+          "max",
+          "min_exclusive",
+          "max_exclusive"
+        ],
+        "title": "AcceptedRange",
+        "description": "What /predict accepts for one input (its physical limits), read from the request schema."
+      },
       "Baseline": {
         "properties": {
           "name": {
@@ -516,6 +545,14 @@
             "type": "object",
             "title": "Training Range"
           },
+          "accepted_range": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/AcceptedRange"
+            },
+            "type": "object",
+            "title": "Accepted Range",
+            "description": "What /predict accepts (physical limits); wider than the training range"
+          },
           "models": {
             "additionalProperties": {
               "$ref": "#/components/schemas/ServedModel"
@@ -538,6 +575,7 @@
           "units",
           "training_rows",
           "training_range",
+          "accepted_range",
           "models"
         ],
         "title": "ModelsResponse"

@@ -167,3 +167,17 @@ def test_batch_size_limits(client, n):
 def test_batch_at_max_size_works(client):
     r = client.post("/predict/batch", json={"rows": [GOOD] * MAX_BATCH})
     assert r.status_code == 200 and r.json()["n_rows"] == MAX_BATCH
+
+
+# ------------------------------------------------------------ published limits = enforced limits
+
+@pytest.mark.parametrize("feature", FEATURES)
+def test_accepted_range_matches_what_predict_accepts(client, feature):
+    """/models publishes each input's accepted range; /predict must enforce exactly that."""
+    r = client.get("/models").json()["accepted_range"][feature]
+    status = lambda v: client.post("/predict", json={**GOOD, feature: v}).status_code
+    eps = 1e-9
+    assert status(r["min"]) == (422 if r["min_exclusive"] else 200)
+    assert status(r["min"] - eps) == 422 and status(r["min"] + eps) == 200
+    assert status(r["max"]) == (422 if r["max_exclusive"] else 200)
+    assert status(r["max"] + eps) == 422 and status(r["max"] - eps) == 200

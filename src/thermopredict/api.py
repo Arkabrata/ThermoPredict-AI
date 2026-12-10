@@ -157,6 +157,27 @@ class Range(BaseModel):
     max: float
 
 
+class AcceptedRange(BaseModel):
+    """What /predict accepts for one input (its physical limits), read from the request schema."""
+    min: float
+    max: float
+    min_exclusive: bool
+    max_exclusive: bool
+
+
+def accepted_ranges():
+    out = {}
+    for f in FEATURES:
+        limits = {}                         # e.g. {"Ge": -90, "Le": 60}, from Field(ge=..., le=...)
+        for m in PredictRequest.model_fields[f].metadata:
+            kind = type(m).__name__
+            if kind in ("Ge", "Gt", "Le", "Lt"):
+                limits[kind] = getattr(m, kind.lower())
+        out[f] = AcceptedRange(min=limits.get("Ge", limits.get("Gt")), max=limits.get("Le", limits.get("Lt")),
+                               min_exclusive="Gt" in limits, max_exclusive="Lt" in limits)
+    return out
+
+
 class ValidationScores(BaseModel):
     rmse: float
     mae: float
@@ -177,6 +198,8 @@ class ModelsResponse(BaseModel):
     units: dict[str, str]
     training_rows: int
     training_range: dict[str, Range]
+    accepted_range: dict[str, AcceptedRange] = Field(
+        description="What /predict accepts (physical limits); wider than the training range")
     models: dict[ModelName, ServedModel]
 
 
@@ -246,6 +269,7 @@ def models():
     return {"features": meta["features"], "target": meta["target"], "units": meta["units"],
             "training_rows": meta["training_data"]["rows"],
             "training_range": meta["training_range"],
+            "accepted_range": accepted_ranges(),
             "models": meta["models"]}
 
 
