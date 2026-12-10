@@ -453,3 +453,78 @@ Phase 6 builds a React + TypeScript + Vite dashboard on top of this API. Its job
 | T6 | The built dashboard contains **no data file** and gets every number it shows (scores, training ranges, predictions) from the API. | Keeps one source of truth, and keeps the test set out of reach of the front end too. |
 
 Each prediction will be marked as confirmed or refuted in the Phase 6 notes.
+
+---
+
+## Phase 6 — Frontend
+
+**Code:** `frontend/` (React 19.3.1, TypeScript 7.0.2, Vite 8.4.2; Node 24) · **API additions:** CORS, `/experiments`, response models for `/health` and `/models`, `accepted_range` · **Scripts:** `export_openapi.py` (schema and TypeScript types) · **Tests:** 112 in all (51 added in Phase 6) · **Full results:** [experiment_log.md](experiment_log.md), E26–E31
+**Data:** the dashboard shows only what the API serves. **The test set has not been used.**
+
+The goal was a dashboard that shows the served models **faithfully** (the same numbers, the same warnings) and makes their behaviour explorable, without ever becoming a second source of truth.
+
+### What was built
+
+| Step | Piece | How it was checked |
+|---|---|---|
+| 6.1 | Vite + React + TypeScript app; API status and served models; CORS for the dashboard's origin only | The first browser request, before and after CORS; 12 CORS tests |
+| 6.2 | `GET /experiments` and the leaderboard view | A test parses the research notes' leaderboard table and requires the served data to match exactly |
+| 6.3 | Prediction panel: all three models side by side, with the API's out-of-range warning | The six E23 cases typed into the page and compared with direct API calls |
+| 6.4 | TypeScript types generated from the API's OpenAPI schema | Three breaking API changes, each made on purpose |
+| 6.5 | Sweep chart (figure 21, live) through `/predict/batch` | 20 timed updates; 2,400 plotted values fingerprinted against Python |
+| 6.6 | No data in the dashboard | Production bundle, a page with the API stopped, and a source scan |
+
+### Verdicts on predictions T1–T6 (recorded at the end of Phase 5)
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| T1 | The first browser request fails with a CORS error while Python succeeds; it works once only the dashboard's origin is allowed | Blocked by CORS, though the API answered 200; Python read the same response; after the fix, other origins get no CORS header and their preflights fail | ✅ |
+| T2 | The browser parses the exact 64-bit numbers Python computed | 2,400 sweep values bit-identical (SHA-256 of the raw doubles); the panel's predictions equal the API's | ✅ |
+| T3 | The warning appears exactly when the API flags an input | 6 of 6 cases (including 37.11 not flagged, 37.12 flagged, two inputs at once) | ✅ |
+| T4 | A renamed response field fails the TypeScript build | A renamed field, a renamed path and a removed field each fail the build at the lines that use them | ✅ |
+| T5 | A 200-point sweep updates in under 100 ms and equals E23's values exactly | Bit-identical to the serving code; median 27.5 ms, 95th percentile 35 ms, 1 of 20 at 125 ms (the requests) | ✅ exact; ⚠️ speed: 19 of 20 |
+| T6 | The built dashboard contains no data file and gets every number from the API | No data in the bundle; no numbers on the page without the API; a source scan with a positive control | ✅ |
+
+Five confirmed outright; T5's speed claim held for 19 of 20 updates, with the one slow update caused by the requests rather than rendering. **T1 taught the most:** the API answered every blocked request; CORS is enforced by the browser, which decides what a page may *read*. It isn't access control.
+
+### Main findings
+
+1. **One source of truth, enforced by tests rather than trust.** The dashboard holds no data (T6); the leaderboard must equal the research notes table; the published input limits must equal the enforced ones; the committed schema must equal the app's. Each of these catches a specific way two copies could drift apart, and each was shown to fail when it should.
+2. **Exactness carries all the way to the screen.** The numbers in the browser are the serving code's 64-bit values, bit for bit (T2, T5). The differences seen in Phase 5 (10⁻¹³ MW) came from the order of arithmetic, never from transport.
+3. **The contract between API and dashboard is now checked at build time.** Generated types turn an API change into a compile error at the exact line (T4), and writing them exposed loose spots on both sides: two untyped endpoints, and model names treated as plain strings.
+4. **Testing in a real browser found bugs that unit tests didn't:**
+   - a stale error message left from earlier inputs (E28);
+   - a sweep grid whose last point rounded to 100.20000000000002, just over the API's limit, so every RH sweep failed (E30);
+   - a timing method distorted by a hidden page (E30);
+   - and smaller layout issues: misaligned sliders, a disproportionate bar, a tooltip overflowing its card.
+5. **The dashboard makes the main modelling lesson visible.** Inside the training range the three models agree within a few MW; outside it they spread by tens of MW. The warning says so, and the side-by-side values and the sweep chart show it.
+6. **A toolchain choice can rule out a standard tool.** TypeScript 7 has no JavaScript API, so the usual type generator can't run; a small generator that rejects anything it doesn't understand replaced it.
+
+### Limitations of Phase 6
+
+- **The browser checks were scripted by hand** (T3, T5, layout), not run by a test runner such as Playwright. They can't be repeated with one command, and they aren't in the 112 tests.
+- **Development server only:** the dashboard wasn't deployed, so the production build was checked for content (T6) but not served and timed.
+- **Timings come from one machine, over localhost, with the browser pane hidden.**
+- **Accessibility was considered but not audited:** there are labels, an ARIA role for the radio group, and direct labels on the chart, but no screen-reader or keyboard-only test.
+- **On a phone**, the leaderboard and served-model tables scroll sideways inside their cards.
+- **The type generator** covers only the JSON Schema features this API uses; anything else raises an error by design.
+- **Still not production-ready** (from Phase 5): no authentication, rate limiting or monitoring; CORS only restricts browsers.
+
+### Reproducibility
+
+`npm --prefix frontend ci` installs the exact pinned versions from `package-lock.json`; `npm --prefix frontend run build` type-checks and builds; `python scripts/export_openapi.py` regenerates the schema and types, and `tests/test_openapi.py` fails if they're out of date. `python -m pytest` runs all 112 tests in about 5 s. The browser checks are described step by step in E26–E31 but would need to be rerun by hand.
+
+### Predictions for Phase 7 (recorded before the test set is used)
+
+Phase 7 writes the technical report and makes **the single final evaluation on the test set** (1,435 rows, never used so far). Every model is evaluated once, with the settings chosen in Phases 2–4, trained on the training set only. Nothing is tuned afterwards.
+
+| # | Prediction | Basis |
+|---|---|---|
+| U1 | **The mean baseline scores about 17 MW** on the test set (P1 from Phase 1, still pending). | Std of PE = 17.07 MW; validation 16.99 MW. |
+| U2 | **XGBoost's test RMSE is between 2.9 and 3.8 MW.** | CV 3.085 (folds 2.99–3.17), validation 3.422; the test set is the same size as validation and drawn the same way. |
+| U3 | **The ranking holds on the test set:** XGBoost best, then the Random Forest, then the network average, then kernel ridge and SVR (in either order), then the degree-5 polynomial, with the linear model last. | Gaps of 0.2–0.5 MW between families held on 5/5 CV folds and on validation. |
+| U4 | **Every model misses at least one test hour by more than 25 MW** (a large negative residual: actual far below predicted). | The cold-hour error floor appeared in every model family on validation (R6). |
+| U5 | **About 2 test rows (0–5) are flagged as outside the training range.** | On validation, 3 rows; chance alone predicts about 1.7. |
+| U6 | **The served models' test predictions through `/predict/batch` equal the serving code's exactly.** | E24 and E30: the API adds nothing to the numbers. |
+
+Each prediction will be marked as confirmed or refuted in the Phase 7 notes.

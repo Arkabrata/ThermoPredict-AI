@@ -156,12 +156,13 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Out-of-range flag on every prediction (inputs outside the training min–max)
   - [x] Batch predictions (`/predict/batch`, up to 10,000 rows) and latency measured
   - [x] pytest suite, including checks that the API never reads the test set
-- [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
+- [x] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
   - [x] Vite + React + TypeScript app; API status and served models; CORS for the dashboard only
   - [x] Leaderboard of every model (`GET /experiments`, tested against the research notes)
   - [x] Prediction panel: all three models side by side, with the API's out-of-range warning
   - [x] TypeScript types generated from the API's OpenAPI schema (a renamed field fails the build)
   - [x] Sweep chart: one input across its range, all three models live via `/predict/batch`
+  - [x] Checked: the dashboard contains no data; every number comes from the API
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
 **Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW). Best neural network: average of five 64 × 64 tanh networks, RMSE 3.953 MW; CV RMSE 3.678 MW.

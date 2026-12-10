@@ -1539,3 +1539,17 @@ After restoring: the TypeScript build is clean and the drift tests pass. In the 
 3. **A last-digit rounding error can change behaviour** when a value is checked against a limit: a grid meant to end at 100.2 ended just above it, and the API's (correct) strict check rejected the whole sweep. Endpoints that matter should be set exactly, not computed.
 4. **Measure with a clock that the environment doesn't distort.** Frame-based timing on a hidden page measured the browser's throttling, not the dashboard.
 5. **Limitation:** like E28, these were scripted browser checks, not an automated test runner.
+
+## E31 — The dashboard contains no data (Step 6.6, prediction T6)
+
+**Tests:** `tests/test_dashboard_static.py` (16) · **The test set is not touched.**
+
+Three independent checks, as for S6:
+
+1. **The production build** (`npm run build`) contains 4 files: `index.html`, one JavaScript bundle (234.5 kB; 73.6 kB gzipped), one CSS file and the icon. No CSV or JSON data. None of 22 data strings appear in the bundle: the CSV file names, the row counts (6698, 6,698, 1435), training edges (37.11, 2.34, 1033.3, 992.89, 100.15, 26.3), scores (3.085, 3.422, 4.536, 4.739, 3.678, 3.953), the baseline (16.99) and the medians (20.345, 74.965). The development-only `window.__sweep` hook is stripped. Positive control: strings that should be there are found (`/predict/batch`, `accepted_range`, `out_of_range`, "training range"). Searching for a number must allow for minification, which writes `0.15` as `.15`; none of the data values above begin with `0.`.
+2. **With the API stopped**, the dashboard was reloaded in the browser. The only numbers left on the page are the API's address (`127.0.0.1`, `8000`) and "Phases 2–4" in a heading. Every score, range and prediction is gone, replaced by "Not available: TypeError: Failed to fetch".
+3. **A source scan (pytest)** reads every data value the API serves (training ranges, row counts, every score in `metadata.json` and the leaderboard) and fails if any appears as a literal in `frontend/src` (the generated API types excluded), or if a source file mentions `.csv`, `data/raw`, `data/processed` or `metadata.json`. Positive control: copying `37.11` into `Leaderboard.tsx` makes it fail ("Leaderboard.tsx contains data values [37.11]"); restored, it passes.
+
+Full suite: **112 passed**.
+
+**Finding:** **T6 confirmed.** The dashboard's only source of numbers is the API: the build carries none, the page shows none without the API, and a test keeps it that way.
