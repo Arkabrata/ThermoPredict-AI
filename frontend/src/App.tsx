@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { API_BASE, getJson, type Experiments, type Health, type ModelsInfo } from './api'
 import Leaderboard from './Leaderboard'
+import PredictionPanel from './PredictionPanel'
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
 
@@ -45,6 +46,13 @@ export default function App() {
             commit <code>{health.data.artefacts_git_commit}</code>
           </p>
         )}
+      </section>
+
+      <section className="card" aria-labelledby="predict-title">
+        <h2 id="predict-title">Predict the plant's output</h2>
+        {models.state === 'loading' && <p>Loading…</p>}
+        {models.state === 'error' && <p className="error">Not available: {models.message}</p>}
+        {models.state === 'ok' && <PredictionPanel info={models.data} />}
       </section>
 
       <section className="card" aria-labelledby="models-title">

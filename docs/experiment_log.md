@@ -1434,3 +1434,34 @@ Changing one number in the JSON (SVR's CV RMSE, 3.854 → 3.855) makes the resea
 1. **One source of truth, enforced by a test.** The leaderboard numbers exist in the research notes (for people) and in `leaderboard.json` (for the API). Rather than trusting copies to stay equal, a test parses the documentation table and fails on any difference, down to 0.001 MW.
 2. **Bars that start at zero make the differences look modest, and they are.** The best model's CV RMSE is 68% of the worst one's, a 1.45 MW gap on errors of 3–4.5 MW. For scale, the mean baseline (17 MW) would be almost four times the longest bar; it's stated in the note under the table rather than drawn.
 3. **Limitation:** on a phone, the scores start off-screen (the table scrolls sideways inside its card). A narrow-screen layout isn't built.
+
+## E28 — The prediction panel and the out-of-range warning (Step 6.3)
+
+**Code:** `frontend/src/PredictionPanel.tsx`; `frontend/src/api.ts` (`postJson`, `ApiError` keeping the API's 422 messages per field) · Checked in a real browser (Chromium) against the running API · **The test set is not touched.**
+
+**What it does:** four inputs (AT, V, AP, RH), each a slider and a number box. The slider spans the training range plus 15% on each side; the number box accepts anything, and **the API is the only validator**. Inputs start at the middle of each training range, taken from `/models`. Every change sends one `/predict` per served model (debounced 150 ms; a newer change cancels the older requests), and the three predictions are shown side by side with each model's CV RMSE. The out-of-range warning and the highlighted input rows come **only from the API's `out_of_range` field**; the dashboard never compares inputs with the training range itself. A 422 shows the API's message next to the field; a box that isn't a number shows "Enter a number" and sends nothing.
+
+**Prediction T3 (warning exactly when the API flags it):** values typed into the number boxes as a user would, then the page compared with direct API calls on the same inputs, for all three models:
+
+| Inputs (others at the middle of the range) | Warning on the page | API flags | Highlighted rows | All 3 predictions identical to the API |
+|---|---|---|---|---|
+| Middle of every range | — | — | — | Yes |
+| AT = 37.11 (training max) | — | — | — | Yes |
+| AT = 37.12 | AT | AT | AT | Yes |
+| AT = 45, RH = 15 | AT, RH | AT, RH | AT, RH | Yes |
+| AT = 1 | AT | AT | AT | Yes |
+| V = 20, AP = 1040 | V, AP | V, AP | V, AP | Yes |
+
+**T3 confirmed** in all 6 cases. The predictions on the page are the API's 64-bit values exactly (compared as numbers; the display rounds to 2 decimals). Just past the AT edge (37.11 → 37.12), XGBoost's prediction doesn't change (440.348 MW both times), as E23 found. At AT 45, RH 15 the three models spread from 413.4 to 440.0 MW, against about 4 MW in the middle of the range.
+
+**A bug found and fixed during the check:** after RH = 120 (rejected: "RH: Input should be less than or equal to 100.2"), setting RH back to 63.23 and clearing AT still showed **the old RH error**. A box that isn't a number sends no request, so the previous result stayed on screen. The fix tags every finished request with the inputs it was made for, and shows only a result for the inputs now on screen. While a newer request is pending, the last predictions and their warning stay visible but dimmed, so dragging a slider doesn't flicker; errors from older inputs are never shown. After the fix, the same sequence shows only "Enter a number" next to AT, and then valid predictions once AT is filled in.
+
+**Fast typing:** five AT values typed 20 ms apart (10, 20, 30, 40, 45). The final display equals the API's answer for AT = 45, the last value, and is flagged. Earlier requests were cancelled or ignored.
+
+**Layout:** the input rows share fixed column widths, so the sliders line up; a first version sized each row separately and they didn't. At phone width (375 px), each label sits above its slider and number box, with no sideways scrolling.
+
+**Findings**
+1. **T3 confirmed:** the warning appears exactly when the API flags an input, for the right features, because the dashboard displays the flag instead of recomputing it. There's one rule for the range check, in one place.
+2. **A stale result is a correctness bug, not a cosmetic one.** The old error described inputs no longer on screen. Tagging each result with its inputs makes "what's shown belongs to what's entered" a rule the code enforces.
+3. **Seeing all three models together makes extrapolation visible:** they agree within about 4 MW in the middle of the range and spread by 27 MW at AT 45, RH 15. The warning tells you, and the spread shows you.
+4. **Limitation:** these checks were run by script in the browser, not as an automated test that runs with `pytest` or `npm test`. A browser test runner (such as Playwright) isn't set up.
