@@ -11,6 +11,10 @@ Run from the project root:
 
 The models are loaded once, at start-up, from artifacts/ (or from the folder in
 the THERMOPREDICT_ARTIFACTS environment variable). Nothing here reads data files.
+
+Browsers may call the API only from the origins in THERMOPREDICT_CORS_ORIGINS
+(comma-separated; default: the Vite dashboard's development server). CORS only
+controls which web pages may *read* responses; it is not access control.
 """
 
 from contextlib import asynccontextmanager
@@ -22,6 +26,7 @@ from typing import Literal
 import numpy as np
 from fastapi import FastAPI
 from fastapi.encoders import jsonable_encoder
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -30,6 +35,8 @@ from . import FEATURES, serving
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = Path(os.environ.get("THERMOPREDICT_ARTIFACTS", PROJECT_ROOT / "artifacts"))
+CORS_ORIGINS = [o.strip() for o in os.environ.get(
+    "THERMOPREDICT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 
 ModelName = Literal["linear", "xgboost", "network_ensemble"]
 STATE = {}                         # filled at start-up: models, metadata
@@ -46,6 +53,9 @@ app = FastAPI(title="ThermoPredict-AI", version="0.5.0", lifespan=lifespan,
               description="Predicts the net electrical output (PE, MW) of a combined cycle "
                           "power plant from ambient temperature, exhaust vacuum, ambient "
                           "pressure and relative humidity.")
+
+app.add_middleware(CORSMiddleware, allow_origins=CORS_ORIGINS, allow_methods=["GET", "POST"],
+                   allow_headers=["Content-Type"])     # JSON POSTs need a preflight that allows it
 
 
 def _json_safe(obj):

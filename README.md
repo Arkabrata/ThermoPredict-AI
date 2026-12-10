@@ -22,6 +22,7 @@ ThermoPredict-AI/
 ├── data/
 │   ├── raw/          # Original downloaded data (git-ignored)
 │   └── processed/    # Cleaned / transformed data (git-ignored)
+├── frontend/         # React + TypeScript + Vite dashboard (Phase 6)
 ├── docs/
 │   ├── problem_statement.md  # Problem, dataset, decisions, limitations
 │   ├── research_notes.md     # Findings per phase + predictions for the next
@@ -107,6 +108,16 @@ Serve the models (after `train_final_models.py`), then open http://127.0.0.1:800
 uvicorn thermopredict.api:app --app-dir src
 ```
 
+Then, in a second terminal, start the dashboard (needs Node 24+) and open http://localhost:5173:
+
+```bash
+npm --prefix frontend install
+```
+
+```bash
+npm --prefix frontend run dev
+```
+
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
 
 ## Roadmap
@@ -143,6 +154,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Batch predictions (`/predict/batch`, up to 10,000 rows) and latency measured
   - [x] pytest suite, including checks that the API never reads the test set
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
+  - [x] Vite + React + TypeScript app; API status and served models; CORS for the dashboard only
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
 **Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW). Best neural network: average of five 64 × 64 tanh networks, RMSE 3.953 MW; CV RMSE 3.678 MW.

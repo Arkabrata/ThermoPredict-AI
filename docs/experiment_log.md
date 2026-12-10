@@ -1371,3 +1371,41 @@ After restoring: 61 passed.
 2. **Every fault was caught**, each by the test written for it. The suite would have caught the E22 bug (the NaN echo) had it existed then.
 3. **The audit hook can't see C++ file access**, so a "no file opened" test alone would be weaker than it looks. Running from a folder with no data closes that gap.
 4. The suite runs in about 4.4 s. It complements the scripts: `check_api.py`, `extrapolation.py` and `api_performance.py` produce the logged *reports* and figures; `tests/` *asserts* the same behaviour, so a regression fails loudly.
+
+## E26 — The dashboard's first request, and CORS (Step 6.1)
+
+**Code:** `frontend/` (React 19.3.1, TypeScript 7.0.2, Vite 8.4.2, scaffolded with create-vite 9.4.0; exact versions pinned in `package.json`, full tree in `package-lock.json`; Node 24.10.0) · **API change:** CORS middleware (`THERMOPREDICT_CORS_ORIGINS`) · **Tests:** `tests/test_cors.py` (12) · **The test set is not touched.**
+
+The first page is minimal: it calls `GET /health` and `GET /models` and shows the result, or the exact error. The API address comes from `VITE_API_URL` (default `http://127.0.0.1:8000`). The dashboard ran on the Vite development server at `http://localhost:5173`, the API on uvicorn at `http://127.0.0.1:8000`, viewed in a real browser (Chromium).
+
+**Before any CORS configuration**
+
+| Where | What happened |
+|---|---|
+| Page | "Cannot reach the API: TypeError: Failed to fetch" for both calls; nothing more specific is visible to the page's code |
+| Browser console | "Access to fetch at 'http://127.0.0.1:8000/health' from origin 'http://localhost:5173' has been blocked by CORS policy: No 'Access-Control-Allow-Origin' header is present" (same for `/models`) |
+| API log | Every request **answered 200 OK** |
+| Python (`httpx`), same request with the same `Origin` header | 200, body read normally; no `Access-Control-Allow-Origin` in the response |
+
+So the request reached the API and was answered; **the browser** refused to give the response to the page. Each call appears twice because React's development mode (`StrictMode`) deliberately runs effects twice to expose bugs; production builds call once.
+
+**The fix:** FastAPI's `CORSMiddleware`, allowing only the origins in `THERMOPREDICT_CORS_ORIGINS` (default `http://localhost:5173,http://127.0.0.1:5173`), only `GET` and `POST`, and only the `Content-Type` header (JSON POSTs need it allowed in the preflight). No wildcard `*`.
+
+**After the fix**
+
+| Origin | Preflight for a JSON POST | `GET /health` | `Access-Control-Allow-Origin` |
+|---|---|---|---|
+| `http://localhost:5173` | 200 | 200 | `http://localhost:5173` |
+| `http://127.0.0.1:5173` | 200 | 200 | `http://127.0.0.1:5173` |
+| `http://localhost:5174` | 400 | 200 | none |
+| `https://evil.example` | 400 | 200 | none |
+
+The page now shows the status (`ok`; artefacts built 2026-12-10T07:56:42 from commit 5712dec) and the three served models with the scores in E21. A `POST /predict` from the page succeeded after an `OPTIONS` preflight (API log: `OPTIONS /predict` 200, then `POST /predict` 200).
+
+`tests/test_cors.py` turns this into 12 tests: allowed origins are echoed (never `*`); their preflight allows `POST` with `Content-Type`; other origins (another port, another site, `null`) get no CORS header on GET and a 400 on preflight; requests with no `Origin` (Python, curl) are unaffected; and the origin list is read from the environment. The full suite: **73 passed**.
+
+**Findings**
+1. **T1 confirmed:** the first browser request failed with a CORS error while the identical request from Python succeeded. It worked once the dashboard's origin, and only that origin, was allowed.
+2. **CORS is enforced by the browser, not the server.** The API answered every blocked request; a different port alone (`5173` vs `8000`) makes a different origin. CORS decides which *web pages* may read responses. **It isn't access control:** any non-browser client can still call the API, which has no authentication (a Phase 5 limitation that still stands).
+3. **What the page sees is deliberately vague** ("Failed to fetch"); the reason is only in the browser console. The dashboard therefore shows the raw error and logs it to the console, so the cause can be found.
+4. **For disallowed origins, a JSON POST is never sent:** the preflight fails first. A plain GET is still answered, just not readable by the page.
