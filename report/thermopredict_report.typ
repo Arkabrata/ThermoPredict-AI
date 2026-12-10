@@ -158,18 +158,134 @@ effect (output flattens above about 28 °C), use V's independent information, an
 correlated inputs. The remaining sections show how far each family of models gets.
 
 = Models
-#plan[3 pages · Fig. 14 (boosting) and Fig. 19 (network averaging); one verification table][
-  Short subsection per family, each with its key idea, its one equation, and how it was *verified*:
-  - *Linear family:* normal equation and gradient descent (agree to 10⁻⁶; conditioning 4.4×10¹⁰ → 23.8
-    after standardising); polynomial degree chosen by CV (degree 5); ridge and lasso (no accuracy gain).
-  - *Trees:* a regression tree from scratch (identical to scikit-learn up to depth 5); Random Forest;
-    gradient boosting and XGBoost.
-  - *Kernels:* kernel ridge from scratch (matches scikit-learn to 4×10⁻¹²); SVR.
-  - *Neural networks:* an MLP with backpropagation in NumPy (gradient check 10⁻¹¹), mini-batch
-    SGD / momentum / Adam from scratch, size by CV, early stopping, averaging five seeds; the same
-    network in PyTorch (gradients agree to 7×10⁻¹⁷).
-  Verification table: each from-scratch component, its reference, and the agreement.
-]
+
+Eight models from four families reach the final comparison. Each family was built up step by step,
+with the key parts written from scratch in NumPy and checked before a library version was used
+for tuning. Settings were chosen by 5-fold CV throughout (Section 2.2).
+
+== Linear models
+
+The four-input linear model $hat(y) = theta_0 + bold(w)^top bold(x)$ minimises squared error, with
+the closed-form solution $bold(theta)^* = (X^top X)^(-1) X^top bold(y)$ (the normal equation).
+It reaches a validation RMSE of 4.739 MW, against 16.990 for the mean and 5.587 for temperature alone.
+Its coefficients confirm the physics of Section 3: about $-2$ MW per °C of temperature, and a
+negative weight on humidity once temperature is in the model.
+
+The same solution was reached by batch gradient descent, but only after standardising the inputs:
+it cuts the condition number of $X^top X$ from $4.4 times 10^10$ to $23.8$, without which gradient
+descent stalls. The lesson carried straight into the neural networks.
+
+The linear model's residuals are U-shaped in temperature: output is a slightly convex function of
+AT. One added $"AT"^2$ term lowers validation RMSE from 4.74 to 4.54 MW. Full polynomials of the
+standardised inputs go further; cross-validation chose degree 5 (125 terms, CV 4.029 MW), which beat
+degree 3 on all five folds. Ridge and lasso regularisation gained less than 0.01 MW: with 6,698 rows,
+these models are limited by their shape (bias), not by noisy estimates (variance).
+
+== Trees and tree ensembles
+
+A regression tree splits the input space into boxes and predicts each box's mean, choosing each
+split to minimise the summed squared error of the two halves. A single tree approximates the smooth
+temperature effect with a staircase and is worse than the polynomial (best CV 4.114 MW). Its
+strength appears when many trees are combined.
+
+A *Random Forest* averages 300 deep trees, each grown on a bootstrap sample and choosing each split
+from 2 randomly chosen inputs. Averaging $M$ predictors whose errors have variance $sigma^2$ and
+pairwise correlation $rho$ gives variance $rho sigma^2 + (1 - rho) sigma^2 \/ M$, so decorrelated
+trees average away much of their variance. The forest reaches CV 3.331 MW.
+
+*Gradient boosting* instead grows trees in sequence, each fitted to the errors of the model so far:
+$ F_m (bold(x)) = F_(m-1) (bold(x)) + eta thin h_m (bold(x)), quad
+  h_m approx "argmin"_h sum_i (y_i - F_(m-1) (bold(x)_i) - h(bold(x)_i))^2 . $
+A small learning rate $eta$ needs more trees but overfits far less (@fig-boosting, left). The tuned
+XGBoost model uses trees of depth 6, $eta = 0.03$, row subsampling 0.8 and 2,306 trees, and reaches
+the best CV score of the project, 3.085 MW. Tree ensembles fit the training rows almost exactly
+(XGBoost: 0.93 MW) and still generalise best: a large train/test gap alone does not mean a bad model.
+
+#figure(
+  image("figures/boosting.png", width: 100%),
+  caption: [Gradient boosting. Left: boosting written from scratch with depth-4 trees; with
+  $eta = 1$ the held-out error is lowest after about 47 trees and then rises, while smaller rates
+  keep improving (held-out fold solid, training dotted). Right: XGBoost's CV error by tree depth,
+  learning rate $eta$ and row subsampling $s$; depth 6 with $eta = 0.03$, $s = 0.8$ is best.],
+) <fig-boosting>
+
+== Kernel methods
+
+Kernel ridge regression predicts with a weighted sum of similarities to every training hour,
+$ hat(y)(bold(x)) = macron(y) + sum_(i=1)^n alpha_i k(bold(x), bold(x)_i), quad
+  bold(alpha) = (K + lambda I)^(-1) (bold(y) - macron(y)), quad
+  k(bold(x), bold(x)') = exp(-gamma ||bold(x) - bold(x)'||^2), $
+on standardised inputs, solved with a Cholesky factorisation of the $6,698 times 6,698$ kernel
+matrix. Support vector regression (SVR) uses the same kernel with an $epsilon$-insensitive loss that
+ignores errors under $epsilon$. Tuned by CV ($gamma = 1, lambda = 0.1$; SVR $C = 100, epsilon = 1$
+MW), the two tie at CV 3.850 and 3.854 MW. Like every smooth model in this study they trail the tree
+ensembles by about 0.8 MW, which suggests sharp, region-like structure that a smooth surface cannot
+follow; one plausible (unproven) source is the handful of exhaust-vacuum levels at which the
+condenser commonly runs.
+
+== Neural networks
+
+The networks are multilayer perceptrons with $tanh$ hidden layers and a linear output,
+$ bold(h)^((l)) = tanh(W^((l)) bold(h)^((l-1)) + bold(b)^((l))), quad
+  hat(y) = W^((L)) bold(h)^((L-1)) + b^((L)), $
+trained on standardised inputs and target to minimise $J = 1/(2n) sum_i (hat(y)_i - y_i)^2$, with
+gradients from backpropagation. Plain gradient descent, mini-batch SGD, momentum and Adam were all
+written from scratch; mini-batches of 64 reached the full-batch solution about 60 times faster, and
+Adam ($alpha = 0.003$) was used from then on. CV chose two hidden layers of 64 units, trained for 500
+epochs.
+
+A single network is a good smooth model, not a better one: CV 3.930 MW on average over five random
+seeds, level with kernel ridge. Changing only the seed moves its validation error by 0.071 MW
+(standard deviation), more than the gaps between the largest architectures. Averaging the five
+seeds' networks is what moves the result (@fig-ensemble): CV 3.678 MW, better than kernel ridge on
+every fold. Early stopping on a held-out 10% made single networks slightly better but their
+average *worse* (3.758): averaging gains most from varied, flexible members, as in a forest.
+
+The same network was rebuilt in PyTorch. Its automatic gradients match the NumPy backpropagation to
+$7 times 10^(-17)$ in 64-bit arithmetic, and a step-by-step replay of Adam training matches to
+$3 times 10^(-15)$ after 4,200 updates. Idiomatic PyTorch (32-bit, its own initialisation) reproduces
+the averaged result statistically (CV 3.684 vs 3.678 MW).
+
+#figure(
+  image("../reports/figures/19_network_ensemble.png", width: 100%),
+  caption: [Networks: early stopping and averaging (5-fold CV, mean ± SE). Left: single networks
+  sit near kernel ridge; averaging five seeds moves the error well below it. Right: the error falls
+  with each network added, more for networks trained for a fixed 500 epochs than for early-stopped
+  ones.],
+) <fig-ensemble>
+
+== Verification
+
+Every from-scratch component was checked against an independent reference before it was trusted
+(@tab-verify). Where two correct implementations differed, the cause was traced: for trees and
+boosting, every difference came from an exact tie, two splits with identical gain in a node of a few
+rows, where both answers are equally optimal.
+
+#figure(
+  table(
+    columns: (auto, auto, auto),
+    align: (left, left, left),
+    stroke: none,
+    inset: (x: 6pt, y: 4pt),
+    table.hline(),
+    table.header([*Component (from scratch)*], [*Reference*], [*Agreement*]),
+    table.hline(stroke: 0.5pt),
+    [Normal equation], [`numpy.linalg.lstsq`], [$3 times 10^(-9)$ in the weights],
+    [Batch gradient descent], [Normal equation], [$10^(-6)$],
+    [Lasso (coordinate descent)], [Optimality (KKT) conditions], [$10^(-7)$],
+    [Cross-validation loop], [scikit-learn, same folds], [$3 times 10^(-12)$],
+    [Regression tree], [scikit-learn], [Identical to depth 5; deeper, exact ties],
+    [Gradient boosting], [scikit-learn], [Identical for 105 trees; then an exact tie],
+    [Kernel ridge], [scikit-learn `KernelRidge`], [$4 times 10^(-12)$],
+    [Network gradients], [Finite differences], [$10^(-11)$ relative error],
+    [Network, no hidden layer], [Linear regression], [$10^(-12)$ MW],
+    [Network gradients], [PyTorch autograd (64-bit)], [$7 times 10^(-17)$],
+    [Adam training], [`torch.optim.Adam`, replayed], [$3 times 10^(-15)$ after 4,200 steps],
+    [Served model files], [The training code], [Bit-identical ($10^(-13)$ MW, linear)],
+    table.hline(),
+  ),
+  caption: [Checks of the from-scratch implementations (E03, E04, E09–E16, E20, E21).],
+) <tab-verify>
 
 = Results
 #plan[2.5 pages · new Fig. A (test RMSE with 95% CIs) · new Fig. B (CV vs validation vs test)][
