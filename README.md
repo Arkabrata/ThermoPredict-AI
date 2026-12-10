@@ -35,6 +35,7 @@ ThermoPredict-AI/
 │   └── thermopredict/
 │       ├── serving.py  # Loads saved models and predicts (used by the API)
 │       └── api.py      # FastAPI app: /health, /models, /predict, /predict/batch
+├── tests/            # pytest suite for the serving code and the API (61 tests)
 └── scripts/
     ├── download_dataset.py   # Fetches the UCI dataset → data/raw/ccpp.csv
     ├── inspect_dataset.py    # Read-only validation of the raw data
@@ -94,6 +95,12 @@ python scripts/extrapolation.py      # outside the training range (seconds)
 python scripts/api_performance.py    # batch + latency on a real server (< 1 min)
 ```
 
+Test the serving code and the API (after `train_final_models.py`; about 5 s):
+
+```bash
+python -m pytest
+```
+
 Serve the models (after `train_final_models.py`), then open http://127.0.0.1:8000/docs:
 
 ```bash
@@ -134,6 +141,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] FastAPI app with input validation: `/health`, `/models`, `/predict`
   - [x] Out-of-range flag on every prediction (inputs outside the training min–max)
   - [x] Batch predictions (`/predict/batch`, up to 10,000 rows) and latency measured
+  - [x] pytest suite, including checks that the API never reads the test set
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 

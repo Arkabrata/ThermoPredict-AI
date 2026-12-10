@@ -1332,3 +1332,42 @@ The API reproduces every logged validation score and flags the same 3 rows as E2
 3. **Batching is about 100–200 times cheaper per row:** 0.004–0.008 ms per row in a batch, against 0.7–1.75 ms per one-row request. A client scoring many rows should use `/predict/batch`.
 4. **In a batch, about half the time is outside the model:** JSON parsing, validating 1,435 rows and building 1,435 response objects. That's about 5–8 ms, roughly the same for all three models.
 5. **Limitations:** one machine, localhost (no network latency), one worker, and requests sent one at a time. Throughput under concurrent load wasn't measured. The numbers show the API isn't a bottleneck for this use; they aren't a capacity plan.
+
+## E25 — The test suite, and prediction S6 (Step 5.5)
+
+**Tests:** `tests/` (pytest 9.2.0; configured in `pytest.ini`, run with `python -m pytest`) · Needs the artefacts from `scripts/train_final_models.py` (the suite stops with that instruction if they're missing) · Reads the **validation** split only, to check scores. **The test split is never opened, not even to hash it.**
+
+**61 tests, all passing in about 4.4 s:**
+
+| File | Tests | What they check |
+|---|---|---|
+| `test_serving.py` | 11 | All models load; each reproduces its logged validation RMSE; predictions are finite and plausible; the network average is the mean of its 5 members; save → load round trips are exact; the metadata records provenance |
+| `test_api.py` | 46 | `/health`, `/models`; `/predict` equals the serving code exactly; default model; **S5**: 16 invalid JSON bodies and 5 invalid raw bodies (including NaN, inf, 1e400) give a 422 whose body is valid JSON; every model gives a finite prediction at the corners of the physical limits; **S2**: the flag (edges count as in range; several features flagged), XGBoost exactly flat beyond the AT edge, linear still falling; batches equal the serving code exactly, keep the row order, locate a bad row, and enforce 1 to 10,000 rows |
+| `test_no_test_set.py` | 4 | **S6** (below) and provenance |
+
+**Prediction S6: the API never reads the test set.** No single test can prove something *doesn't* happen, so there are three independent checks:
+
+1. **Static:** no file in `src/thermopredict/` mentions `test.csv`, `val.csv`, `train.csv`, `data/`, `processed`, `read_csv`, `pandas` or `ucimlrepo`.
+2. **Dynamic:** in a fresh subprocess (`python -I`), a Python **audit hook** records every file opened while the API starts and serves every endpoint for every model. No path under `data/` appears. To confirm the hook actually works, the test also requires it to have seen `metadata.json`, `linear.json` and `network_ensemble.npz`.
+3. **Isolated:** the package and `artifacts/` are copied into an empty temporary folder **with no `data/` at all**, and the API is started from there in a fresh subprocess. It serves every endpoint, and its predictions are **identical** to the repository's. The test also confirms the copy, not the repository, was what got imported.
+
+Plus provenance: `metadata.json` names `data/processed/train.csv` as the training file, and its SHA-256 and row count (6,698) match that file.
+
+**S6 confirmed.** Check 3 also covers the audit hook's blind spot: the hook only sees files opened through Python, not by compiled code (XGBoost loads its model file in C++), but in the isolated copy there's no data file to open at all.
+
+**Do the tests catch real faults? (mutation check)** Each fault was put into `api.py` on its own, the suite was run, and the original file was restored:
+
+| Fault introduced | Result | Caught by |
+|---|---|---|
+| The NaN-safe error handler removed (the E22 bug back) | 3 failed | `test_invalid_raw_body_is_422_and_json` (NaN, inf, 1e400) |
+| The physical limit on AT removed | 2 failed | `test_invalid_json_body_is_422` (AT 60.01, AT 1e308) |
+| Out-of-range check made exclusive at the edges | 4 failed | `test_training_edge_is_in_range`, `test_batch_matches_serving_and_keeps_order` (flag count) |
+| The API reads `val.csv` at start-up | 3 failed | **all three** S6 checks: static, dynamic and isolated |
+
+After restoring: 61 passed.
+
+**Findings**
+1. **S6 confirmed** by three independent checks, each of which catches a deliberately introduced data read on its own.
+2. **Every fault was caught**, each by the test written for it. The suite would have caught the E22 bug (the NaN echo) had it existed then.
+3. **The audit hook can't see C++ file access**, so a "no file opened" test alone would be weaker than it looks. Running from a folder with no data closes that gap.
+4. The suite runs in about 4.4 s. It complements the scripts: `check_api.py`, `extrapolation.py` and `api_performance.py` produce the logged *reports* and figures; `tests/` *asserts* the same behaviour, so a regression fails loudly.
