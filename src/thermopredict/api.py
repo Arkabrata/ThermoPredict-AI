@@ -23,7 +23,7 @@ import json
 import math
 import os
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import numpy as np
 from fastapi import FastAPI
@@ -145,6 +145,41 @@ class BatchResponse(BaseModel):
     predictions: list[BatchPrediction] = Field(description="One per input row, in the same order")
 
 
+class HealthResponse(BaseModel):
+    status: Literal["ok"]
+    models: list[ModelName]
+    artefacts_created_utc: str
+    artefacts_git_commit: str
+
+
+class Range(BaseModel):
+    min: float
+    max: float
+
+
+class ValidationScores(BaseModel):
+    rmse: float
+    mae: float
+    r2: float
+
+
+class ServedModel(BaseModel):
+    description: str
+    settings: dict[str, Any]
+    experiment: str
+    cv_rmse: float = Field(description="5-fold CV RMSE on the training set, MW")
+    validation: ValidationScores
+
+
+class ModelsResponse(BaseModel):
+    features: list[str]
+    target: str
+    units: dict[str, str]
+    training_rows: int
+    training_range: dict[str, Range]
+    models: dict[ModelName, ServedModel]
+
+
 class Baseline(BaseModel):
     name: str
     experiment: str
@@ -192,7 +227,7 @@ def out_of_range(inputs, training_range):
 
 # ------------------------------------------------------------ endpoints
 
-@app.get("/health")
+@app.get("/health", response_model=HealthResponse)
 def health():
     meta = STATE["meta"]
     return {"status": "ok", "models": list(STATE["models"]),
@@ -205,7 +240,7 @@ def experiments():
     return board.model_copy(update={"models": sorted(board.models, key=lambda m: m.cv_rmse)})
 
 
-@app.get("/models")
+@app.get("/models", response_model=ModelsResponse)
 def models():
     meta = STATE["meta"]
     return {"features": meta["features"], "target": meta["target"], "units": meta["units"],

@@ -62,7 +62,8 @@ ThermoPredict-AI/
     ├── train_final_models.py # Trains and saves the models the API serves
     ├── check_api.py          # Sends valid and invalid requests to the API
     ├── extrapolation.py      # Models outside the training range; the out-of-range flag
-    └── api_performance.py    # Batch endpoint and latency, against a real server
+    ├── api_performance.py    # Batch endpoint and latency, against a real server
+    └── export_openapi.py     # API schema → frontend/openapi.json + generated TypeScript types
 ```
 
 ## Getting started
@@ -95,6 +96,7 @@ python scripts/train_final_models.py # train + save served models → artifacts/
 python scripts/check_api.py          # request checks against the API (seconds)
 python scripts/extrapolation.py      # outside the training range (seconds)
 python scripts/api_performance.py    # batch + latency on a real server (< 1 min)
+python scripts/export_openapi.py     # after any API change: refresh the dashboard's types
 ```
 
 Test the serving code and the API (after `train_final_models.py`; about 5 s):
@@ -158,6 +160,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Vite + React + TypeScript app; API status and served models; CORS for the dashboard only
   - [x] Leaderboard of every model (`GET /experiments`, tested against the research notes)
   - [x] Prediction panel: all three models side by side, with the API's out-of-range warning
+  - [x] TypeScript types generated from the API's OpenAPI schema (a renamed field fails the build)
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
 **Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW). Best neural network: average of five 64 × 64 tanh networks, RMSE 3.953 MW; CV RMSE 3.678 MW.

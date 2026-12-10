@@ -1,5 +1,13 @@
-import { useEffect, useState } from 'react'
-import { ApiError, postJson, type FieldError, type Inputs, type ModelsInfo, type Prediction } from './api'
+import { useEffect, useMemo, useState } from 'react'
+import {
+  ApiError,
+  postJson,
+  type FieldError,
+  type Inputs,
+  type ModelName,
+  type ModelsResponse,
+  type PredictResponse,
+} from './api'
 
 const FEATURES = ['AT', 'V', 'AP', 'RH'] as const
 type Feature = (typeof FEATURES)[number]
@@ -15,7 +23,7 @@ const round = (x: number, digits = 2) => Number(x.toFixed(digits))
 
 /** A finished request, tagged with the inputs (`key`) it was made for. */
 type Settled = (
-  | { state: 'ok'; predictions: Prediction[] }
+  | { state: 'ok'; predictions: PredictResponse[] }
   | { state: 'invalid'; fields: FieldError[] }
   | { state: 'error'; message: string }
 ) & { key: string }
@@ -24,10 +32,10 @@ type Settled = (
  * Inputs → one prediction per served model. The out-of-range warning is the API's
  * own flag, displayed as received and never recomputed here (prediction T3).
  */
-export default function PredictionPanel({ info }: { info: ModelsInfo }) {
+export default function PredictionPanel({ info }: { info: ModelsResponse }) {
   const range = info.training_range
-  const models = Object.keys(info.models)
-  const modelKey = models.join(',')          // stable dependency for the effect
+  // Object.keys always returns string[]; the API declares these keys as model names.
+  const models = useMemo(() => Object.keys(info.models) as ModelName[], [info.models])
   // Start in the middle of the training range for every input.
   const [text, setText] = useState<Record<Feature, string>>(
     () =>
@@ -37,7 +45,7 @@ export default function PredictionPanel({ info }: { info: ModelsInfo }) {
   )
   const [settled, setSettled] = useState<Settled | null>(null)
 
-  const parsed = Object.fromEntries(FEATURES.map((f) => [f, Number(text[f])])) as Inputs
+  const parsed: Inputs = { AT: Number(text.AT), V: Number(text.V), AP: Number(text.AP), RH: Number(text.RH) }
   const notNumbers = FEATURES.filter((f) => text[f].trim() === '' || !Number.isFinite(parsed[f]))
   const requestKey = notNumbers.length ? '' : JSON.stringify(parsed)
 
@@ -46,7 +54,7 @@ export default function PredictionPanel({ info }: { info: ModelsInfo }) {
     const inputs = JSON.parse(requestKey) as Inputs
     const controller = new AbortController()
     const timer = setTimeout(() => {
-      Promise.all(modelKey.split(',').map((model) => postJson<Prediction>('/predict', { ...inputs, model }, controller.signal)))
+      Promise.all(models.map((model) => postJson('/predict', { ...inputs, model }, controller.signal)))
         .then((predictions) => setSettled({ state: 'ok', predictions, key: requestKey }))
         .catch((err: unknown) => {
           if (err instanceof DOMException && err.name === 'AbortError') return // superseded
@@ -59,7 +67,7 @@ export default function PredictionPanel({ info }: { info: ModelsInfo }) {
       clearTimeout(timer)
       controller.abort()
     }
-  }, [requestKey, modelKey])
+  }, [requestKey, models])
 
   // Only a result for the inputs now on screen counts. While a newer request is pending,
   // the last predictions stay visible but dimmed (no flicker while dragging a slider);

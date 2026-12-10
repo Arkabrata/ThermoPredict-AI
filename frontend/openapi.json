@@ -1,0 +1,787 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ThermoPredict-AI",
+    "description": "Predicts the net electrical output (PE, MW) of a combined cycle power plant from ambient temperature, exhaust vacuum, ambient pressure and relative humidity.",
+    "version": "0.5.0"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Health",
+        "operationId": "health_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/experiments": {
+      "get": {
+        "summary": "Experiments",
+        "operationId": "experiments_experiments_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Experiments"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/models": {
+      "get": {
+        "summary": "Models",
+        "operationId": "models_models_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/predict": {
+      "post": {
+        "summary": "Predict",
+        "operationId": "predict_predict_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PredictRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PredictResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/predict/batch": {
+      "post": {
+        "summary": "Predict Batch",
+        "description": "Many rows, one model, one call to the model (vectorised).",
+        "operationId": "predict_batch_predict_batch_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BatchResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Baseline": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "val_rmse": {
+            "type": "number",
+            "title": "Val Rmse"
+          },
+          "val_mae": {
+            "type": "number",
+            "title": "Val Mae"
+          }
+        },
+        "type": "object",
+        "required": [
+          "name",
+          "experiment",
+          "val_rmse",
+          "val_mae"
+        ],
+        "title": "Baseline"
+      },
+      "BatchPrediction": {
+        "properties": {
+          "PE_MW": {
+            "type": "number",
+            "title": "Pe Mw"
+          },
+          "in_training_range": {
+            "type": "boolean",
+            "title": "In Training Range"
+          },
+          "out_of_range": {
+            "items": {
+              "$ref": "#/components/schemas/OutOfRange"
+            },
+            "type": "array",
+            "title": "Out Of Range"
+          }
+        },
+        "type": "object",
+        "required": [
+          "PE_MW",
+          "in_training_range",
+          "out_of_range"
+        ],
+        "title": "BatchPrediction"
+      },
+      "BatchRequest": {
+        "properties": {
+          "rows": {
+            "items": {
+              "$ref": "#/components/schemas/Inputs"
+            },
+            "type": "array",
+            "maxItems": 10000,
+            "minItems": 1,
+            "title": "Rows"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "xgboost",
+              "network_ensemble"
+            ],
+            "title": "Model",
+            "default": "xgboost"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "rows"
+        ],
+        "title": "BatchRequest"
+      },
+      "BatchResponse": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "xgboost",
+              "network_ensemble"
+            ],
+            "title": "Model"
+          },
+          "n_rows": {
+            "type": "integer",
+            "title": "N Rows"
+          },
+          "n_out_of_range": {
+            "type": "integer",
+            "title": "N Out Of Range",
+            "description": "Rows with at least one input outside the training range"
+          },
+          "predictions": {
+            "items": {
+              "$ref": "#/components/schemas/BatchPrediction"
+            },
+            "type": "array",
+            "title": "Predictions",
+            "description": "One per input row, in the same order"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "n_rows",
+          "n_out_of_range",
+          "predictions"
+        ],
+        "title": "BatchResponse"
+      },
+      "Experiment": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "family": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "kernel",
+              "neural network",
+              "tree ensemble"
+            ],
+            "title": "Family"
+          },
+          "phase": {
+            "type": "integer",
+            "title": "Phase"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment",
+            "description": "Experiment-log entries (docs/experiment_log.md)"
+          },
+          "cv_rmse": {
+            "type": "number",
+            "title": "Cv Rmse",
+            "description": "5-fold CV RMSE on the training set, MW"
+          },
+          "val_rmse": {
+            "type": "number",
+            "title": "Val Rmse"
+          },
+          "val_mae": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val Mae"
+          },
+          "val_r2": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Val R2"
+          },
+          "served_as": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "linear",
+                  "xgboost",
+                  "network_ensemble"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Served As",
+            "description": "Name in /models if this model is served"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "family",
+          "phase",
+          "experiment",
+          "cv_rmse",
+          "val_rmse",
+          "val_mae",
+          "val_r2",
+          "served_as"
+        ],
+        "title": "Experiment"
+      },
+      "Experiments": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "cv": {
+            "type": "string",
+            "title": "Cv"
+          },
+          "validation_rows": {
+            "type": "integer",
+            "title": "Validation Rows"
+          },
+          "test_set_used": {
+            "type": "boolean",
+            "const": false,
+            "title": "Test Set Used"
+          },
+          "baseline": {
+            "$ref": "#/components/schemas/Baseline"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/Experiment"
+            },
+            "type": "array",
+            "title": "Models",
+            "description": "Best cross-validated model first"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "source",
+          "cv",
+          "validation_rows",
+          "test_set_used",
+          "baseline",
+          "models"
+        ],
+        "title": "Experiments"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "HealthResponse": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "const": "ok",
+            "title": "Status"
+          },
+          "models": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "linear",
+                "xgboost",
+                "network_ensemble"
+              ]
+            },
+            "type": "array",
+            "title": "Models"
+          },
+          "artefacts_created_utc": {
+            "type": "string",
+            "title": "Artefacts Created Utc"
+          },
+          "artefacts_git_commit": {
+            "type": "string",
+            "title": "Artefacts Git Commit"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status",
+          "models",
+          "artefacts_created_utc",
+          "artefacts_git_commit"
+        ],
+        "title": "HealthResponse"
+      },
+      "Inputs": {
+        "properties": {
+          "AT": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": -90.0,
+            "title": "At",
+            "description": "Ambient temperature, °C (Earth's records: −89 to 57)"
+          },
+          "V": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "V",
+            "description": "Exhaust vacuum, cm Hg (training data: 25–82)"
+          },
+          "AP": {
+            "type": "number",
+            "maximum": 1100.0,
+            "minimum": 500.0,
+            "title": "Ap",
+            "description": "Ambient pressure, mbar (about 600 at 4,000 m; sea-level record 1,084)"
+          },
+          "RH": {
+            "type": "number",
+            "maximum": 100.2,
+            "minimum": 0.0,
+            "title": "Rh",
+            "description": "Relative humidity, % (sensor tolerance above 100)"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "AT",
+          "V",
+          "AP",
+          "RH"
+        ],
+        "title": "Inputs",
+        "description": "One set of plant conditions."
+      },
+      "ModelsResponse": {
+        "properties": {
+          "features": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Features"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "units": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Units"
+          },
+          "training_rows": {
+            "type": "integer",
+            "title": "Training Rows"
+          },
+          "training_range": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Range"
+            },
+            "type": "object",
+            "title": "Training Range"
+          },
+          "models": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ServedModel"
+            },
+            "propertyNames": {
+              "enum": [
+                "linear",
+                "xgboost",
+                "network_ensemble"
+              ]
+            },
+            "type": "object",
+            "title": "Models"
+          }
+        },
+        "type": "object",
+        "required": [
+          "features",
+          "target",
+          "units",
+          "training_rows",
+          "training_range",
+          "models"
+        ],
+        "title": "ModelsResponse"
+      },
+      "OutOfRange": {
+        "properties": {
+          "feature": {
+            "type": "string",
+            "title": "Feature"
+          },
+          "value": {
+            "type": "number",
+            "title": "Value"
+          },
+          "training_min": {
+            "type": "number",
+            "title": "Training Min"
+          },
+          "training_max": {
+            "type": "number",
+            "title": "Training Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "feature",
+          "value",
+          "training_min",
+          "training_max"
+        ],
+        "title": "OutOfRange"
+      },
+      "PredictRequest": {
+        "properties": {
+          "AT": {
+            "type": "number",
+            "maximum": 60.0,
+            "minimum": -90.0,
+            "title": "At",
+            "description": "Ambient temperature, °C (Earth's records: −89 to 57)"
+          },
+          "V": {
+            "type": "number",
+            "maximum": 200.0,
+            "exclusiveMinimum": 0.0,
+            "title": "V",
+            "description": "Exhaust vacuum, cm Hg (training data: 25–82)"
+          },
+          "AP": {
+            "type": "number",
+            "maximum": 1100.0,
+            "minimum": 500.0,
+            "title": "Ap",
+            "description": "Ambient pressure, mbar (about 600 at 4,000 m; sea-level record 1,084)"
+          },
+          "RH": {
+            "type": "number",
+            "maximum": 100.2,
+            "minimum": 0.0,
+            "title": "Rh",
+            "description": "Relative humidity, % (sensor tolerance above 100)"
+          },
+          "model": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "xgboost",
+              "network_ensemble"
+            ],
+            "title": "Model",
+            "default": "xgboost"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "AT",
+          "V",
+          "AP",
+          "RH"
+        ],
+        "title": "PredictRequest"
+      },
+      "PredictResponse": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "enum": [
+              "linear",
+              "xgboost",
+              "network_ensemble"
+            ],
+            "title": "Model"
+          },
+          "PE_MW": {
+            "type": "number",
+            "title": "Pe Mw"
+          },
+          "inputs": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object",
+            "title": "Inputs"
+          },
+          "in_training_range": {
+            "type": "boolean",
+            "title": "In Training Range",
+            "description": "True if every input lies within the min–max of the training data (inclusive)"
+          },
+          "out_of_range": {
+            "items": {
+              "$ref": "#/components/schemas/OutOfRange"
+            },
+            "type": "array",
+            "title": "Out Of Range",
+            "description": "Inputs outside the training range; the prediction is an extrapolation for these"
+          }
+        },
+        "type": "object",
+        "required": [
+          "model",
+          "PE_MW",
+          "inputs",
+          "in_training_range",
+          "out_of_range"
+        ],
+        "title": "PredictResponse"
+      },
+      "Range": {
+        "properties": {
+          "min": {
+            "type": "number",
+            "title": "Min"
+          },
+          "max": {
+            "type": "number",
+            "title": "Max"
+          }
+        },
+        "type": "object",
+        "required": [
+          "min",
+          "max"
+        ],
+        "title": "Range"
+      },
+      "ServedModel": {
+        "properties": {
+          "description": {
+            "type": "string",
+            "title": "Description"
+          },
+          "settings": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Settings"
+          },
+          "experiment": {
+            "type": "string",
+            "title": "Experiment"
+          },
+          "cv_rmse": {
+            "type": "number",
+            "title": "Cv Rmse",
+            "description": "5-fold CV RMSE on the training set, MW"
+          },
+          "validation": {
+            "$ref": "#/components/schemas/ValidationScores"
+          }
+        },
+        "type": "object",
+        "required": [
+          "description",
+          "settings",
+          "experiment",
+          "cv_rmse",
+          "validation"
+        ],
+        "title": "ServedModel"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "ValidationScores": {
+        "properties": {
+          "rmse": {
+            "type": "number",
+            "title": "Rmse"
+          },
+          "mae": {
+            "type": "number",
+            "title": "Mae"
+          },
+          "r2": {
+            "type": "number",
+            "title": "R2"
+          }
+        },
+        "type": "object",
+        "required": [
+          "rmse",
+          "mae",
+          "r2"
+        ],
+        "title": "ValidationScores"
+      }
+    }
+  }
+}

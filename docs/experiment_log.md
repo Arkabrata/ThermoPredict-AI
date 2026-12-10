@@ -1465,3 +1465,38 @@ Changing one number in the JSON (SVR's CV RMSE, 3.854 → 3.855) makes the resea
 2. **A stale result is a correctness bug, not a cosmetic one.** The old error described inputs no longer on screen. Tagging each result with its inputs makes "what's shown belongs to what's entered" a rule the code enforces.
 3. **Seeing all three models together makes extrapolation visible:** they agree within about 4 MW in the middle of the range and spread by 27 MW at AT 45, RH 15. The warning tells you, and the spread shows you.
 4. **Limitation:** these checks were run by script in the browser, not as an automated test that runs with `pytest` or `npm test`. A browser test runner (such as Playwright) isn't set up.
+
+## E29 — Types generated from the API's schema (Step 6.4)
+
+**Code:** `scripts/export_openapi.py` (exports the schema and generates the types) → `frontend/openapi.json` and `frontend/src/generated/api.ts`, both committed · **API change:** response models for `/health` and `/models` · **Tests:** `tests/test_openapi.py` (13) · **The test set is not touched.**
+
+**Two gaps found first**
+
+1. **Two endpoints had no declared response.** In the published schema, `/health` and `/models` returned `{}` ("anything"), so generated types would have been `unknown`. Both now declare a response model (`HealthResponse`, `ModelsResponse`, with `ServedModel`, `ValidationScores` and `Range`). A response model silently drops undeclared fields, so this was checked: `/models` still returns every metadata field unchanged. A test now requires every endpoint to declare a typed response.
+2. **The usual generator can't run with this compiler.** `openapi-typescript` 7.13.0 (latest, and the `next` 7.0.0-rc.1) requires TypeScript 5, and builds its output with TypeScript's JavaScript API. The dashboard uses TypeScript 7.0.2, the native rewrite, whose npm package has **no JavaScript API at all** (`require('typescript').factory` is undefined). So forcing the install would break at runtime. `@hey-api/openapi-ts` allows TypeScript ≥ 5.5.3 on paper but is built the same way; `orval` is a much larger framework.
+
+**The generator:** about 100 lines in `scripts/export_openapi.py`. It translates exactly the JSON Schema features this API uses (`$ref`, `anyOf`, `enum`, `const`, `type`, `items`, `properties`/`required`, `additionalProperties`, `propertyNames`), and **raises an error on anything else** (for example `pattern`, `oneOf`) instead of quietly producing `unknown`. Validation limits and defaults go into doc comments (`AT: Accepted: ≥ -90.0, ≤ 60.0`). It also writes an `Endpoints` map (`'POST /predict': { body: PredictRequest; response: PredictResponse }`), and the dashboard's `getJson` / `postJson` are typed by path through it, so the path chooses the body and response types. All hand-written API interfaces were removed from the dashboard.
+
+**What the stricter types found in the dashboard**
+
+| Problem | Fix |
+|---|---|
+| The panel sent model names taken from `Object.keys`, typed as any `string`; the API accepts only `"linear" \| "xgboost" \| "network_ensemble"` | The API now declares `/models`' keys as model names (`dict[ModelName, …]`, so `Record<"linear" \| …, ServedModel>`), and the panel uses that type |
+| `Inputs` built with `Object.fromEntries(…) as Inputs`, an unchecked cast | Built field by field: `{ AT: …, V: …, AP: …, RH: … }` |
+| The first version of the path-typing helper was too indirect for TypeScript to follow through a generic hook | Rewritten as plain lookup tables by path |
+
+**Prediction T4:** three breaking changes made to `api.py` one at a time, then restored:
+
+| Change to the API | Drift test before regenerating | TypeScript build after regenerating |
+|---|---|---|
+| Field `PE_MW` renamed `PE` | 2 failed | Fails: `Property 'PE_MW' does not exist on type 'PredictResponse'` at the 2 places it's used |
+| Path `/predict` renamed `/predictions` | 2 failed | Fails: `'"/predict"' is not assignable to parameter of type '"/predict/batch" \| "/predictions"'` |
+| Field `out_of_range` removed | 2 failed | Fails: 3 errors where the warning is built |
+
+After restoring: the TypeScript build is clean and the drift tests pass. In the browser, the dashboard works as before: the same predictions (413.40 / 439.16 / 440.00 MW at AT 45, RH 15) and the same warning (AT, RH). Full suite: **92 passed**.
+
+**Findings**
+1. **T4 confirmed:** a renamed field, a renamed path and a removed field each fail the TypeScript build at exactly the lines that use them. With the old hand-written types, the build would have passed, because those types declared `PE_MW` whatever the API did. The failure would have reached the browser, where `undefined.toFixed()` throws while rendering.
+2. **The contract has two halves, and both are now checked.** The build catches a dashboard that disagrees with the schema; the drift test catches a schema that disagrees with the API (someone changed the API and didn't regenerate).
+3. **Making the contract explicit exposed loose spots on both sides:** two untyped endpoints in the API, and two unchecked assumptions in the dashboard. Each was invisible while the types were written by hand.
+4. **A dependency's constraints can rule out the standard tool.** Choosing TypeScript 7 (the Vite template's default) excluded every generator that relies on TypeScript's JavaScript API. A small generator that rejects anything it doesn't understand was a safer choice than forcing an incompatible install.

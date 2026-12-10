@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react'
-import { API_BASE, getJson, type Experiments, type Health, type ModelsInfo } from './api'
+import { API_BASE, getJson, type GetPath, type GetResponse } from './api'
 import Leaderboard from './Leaderboard'
 import PredictionPanel from './PredictionPanel'
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
 
-function useApi<T>(path: string): Load<T> {
-  const [result, setResult] = useState<Load<T>>({ state: 'loading' })
+function useApi<P extends GetPath>(path: P): Load<GetResponse<P>> {
+  const [result, setResult] = useState<Load<GetResponse<P>>>({ state: 'loading' })
   useEffect(() => {
-    getJson<T>(path)
+    getJson(path)
       .then((data) => setResult({ state: 'ok', data }))
       .catch((err: unknown) => {
         const message = err instanceof Error ? `${err.name}: ${err.message}` : String(err)
@@ -20,9 +20,9 @@ function useApi<T>(path: string): Load<T> {
 }
 
 export default function App() {
-  const health = useApi<Health>('/health')
-  const models = useApi<ModelsInfo>('/models')
-  const experiments = useApi<Experiments>('/experiments')
+  const health = useApi('/health')
+  const models = useApi('/models')
+  const experiments = useApi('/experiments')
 
   return (
     <main>
