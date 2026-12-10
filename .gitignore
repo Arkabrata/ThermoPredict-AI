@@ -43,3 +43,5 @@ artifacts/*
 
 # Report drafts (the final PDF is committed when the report is finished)
 report/*_draft.pdf
+.vercel
+.env*

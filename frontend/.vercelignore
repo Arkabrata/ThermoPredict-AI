@@ -1,0 +1,5 @@
+# Vercel installs and builds the dashboard itself; local secrets never upload.
+node_modules/
+dist/
+.env*
+.vercel/

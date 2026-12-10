@@ -1,5 +1,19 @@
 # Deploying ThermoPredict-AI on Vercel
 
+## Live deployment (2026-12-10)
+
+| | Address |
+|---|---|
+| Dashboard | https://thermopredict-dashboard.vercel.app |
+| API | https://thermopredict-api.vercel.app (interactive docs at `/docs`) |
+
+Deployed from this machine with the Vercel CLI (68.9.0) into two projects, `thermopredict-api` and `thermopredict-dashboard`. Checked after deploying: every endpoint answers and rejects bad input; CORS admits only the dashboard; on all 1,435 validation hours the live API's predictions equal the local serving code's (linear and XGBoost bit-identical, network average within 1.7 × 10⁻¹³ MW) and reproduce the logged validation scores; the live dashboard loads with no console errors and shows the out-of-range warning as locally. A single prediction over the internet takes about 0.5 s.
+
+**The projects are not connected to GitHub** (Vercel's GitHub app had no access to the repository when they were created), so pushing does not redeploy. To redeploy after a change, run `vercel deploy --prod` from the repository root (API) or from `frontend/` (dashboard), or connect the repository in each project's settings.
+
+**What gets uploaded.** `.vercelignore` (repository root) limits the API's upload to the 11 files the image needs; `frontend/.vercelignore` keeps `node_modules`, builds and local secrets out of the dashboard's. Ignore files can't re-include anything inside an excluded folder, so the root file names what to leave out instead of starting from "exclude everything" (the first attempt did, uploaded only 3 files, and failed). The uploaded source was checked through the Vercel API: exactly those 11 files, no data.
+
+
 The project deploys as **two Vercel projects from the same GitHub repository**:
 
 | Vercel project | Root directory | What Vercel builds | Needs the environment variable |

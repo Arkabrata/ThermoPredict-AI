@@ -1,0 +1,24 @@
+# Upload only what the API image needs (Dockerfile.vercel): no data, no research
+# code, no dashboard. Ignore files can't re-include anything inside an excluded
+# folder, so this names what to leave out rather than starting from "exclude all".
+# Expected upload: Dockerfile.vercel, .dockerignore, requirements-serve.txt,
+# src/thermopredict/ (4 files) and the 4 model files in artifacts/ = 11 files.
+.claude/
+.env*
+.pytest_cache/
+.vercelignore
+.gitignore
+Practice/
+README.md
+data/
+docs/
+frontend/
+notebooks/
+pytest.ini
+report/
+reports/
+requirements.txt
+scripts/
+tests/
+artifacts/.gitkeep
+**/__pycache__/
