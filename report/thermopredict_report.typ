@@ -288,12 +288,85 @@ rows, where both answers are equally optimal.
 ) <tab-verify>
 
 = Results
-#plan[2.5 pages · new Fig. A (test RMSE with 95% CIs) · new Fig. B (CV vs validation vs test)][
-  The CV leaderboard and how it was built up phase by phase. The final test leaderboard with
-  bootstrap CIs and paired differences: every neighbouring gap is real except SVR vs kernel ridge.
-  Why every model scored *better* on test than on validation (three unusual cold hours in
-  validation), and why CV was the closer guide. Averaging networks vs single networks (3.54 vs 3.79).
-]
+
+== The final test results
+
+@tab-test gives every model's single evaluation on the test set, and @fig-test shows the
+uncertainty. *XGBoost is the best model: test RMSE 2.926 MW (95% interval 2.73–3.14), MAE 2.160 MW
+and $R^2 = 0.970$*, against 16.938 MW for the mean baseline. The order is the one chosen by
+cross-validation, except that SVR and kernel ridge, tied in both, swap places; the predictions
+written down before the test set was read had expected this ranking (U2, U3; Section 8).
+
+#figure(
+  table(
+    columns: (auto, auto, auto, auto, auto),
+    align: (left, right, right, right, right),
+    stroke: none,
+    inset: (x: 6pt, y: 3.5pt),
+    table.hline(),
+    table.header([*Model*], [*Test RMSE (MW)*], [*95% interval*], [*Test MAE (MW)*], [*Test $R^2$*]),
+    table.hline(stroke: 0.5pt),
+    [*XGBoost*], [*2.926*], [2.73–3.14], [*2.160*], [*0.970*],
+    [Random Forest], [3.158], [2.98–3.36], [2.367], [0.965],
+    [Network, 64 × 64, average of 5], [3.543], [3.36–3.74], [2.676], [0.956],
+    [SVR (RBF)], [3.675], [3.49–3.87], [2.749], [0.953],
+    [Kernel ridge (RBF)], [3.678], [3.51–3.86], [2.845], [0.953],
+    [Network, single (mean of 5)], [3.791], [—], [—], [—],
+    [Polynomial, degree 5], [3.962], [3.78–4.15], [3.109], [0.945],
+    [Linear, 4 inputs], [4.483], [4.31–4.67], [3.612], [0.930],
+    [Mean baseline], [16.938], [16.48–17.34], [14.663], [−0.002],
+    table.hline(),
+  ),
+  caption: [The final evaluation: every model once, on 1,435 test hours, fitted on the training
+  set only with settings chosen by CV (E32). Intervals from 2,000 bootstrap resamples.],
+) <tab-test>
+
+#figure(
+  image("figures/test_rmse.png", width: 88%),
+  caption: [Test RMSE with 95% bootstrap intervals (the mean baseline, 16.94 MW, is off the scale).],
+) <fig-test>
+
+Individual intervals overlap, but they ignore the fact that all models are scored on the *same*
+hours: a hard hour is hard for every model. Comparing models on the same bootstrap resamples removes
+that shared difficulty. On those paired comparisons, every model is better than the next one down
+the ranking, with an interval that excludes zero, except one pair:
+
+- XGBoost beats the Random Forest by 0.232 MW (95% interval 0.152 to 0.321);
+- the Random Forest beats the network average by 0.385 MW (0.289 to 0.490);
+- the network average beats SVR by 0.131 MW (0.046 to 0.214);
+- kernel ridge minus SVR is +0.003 MW (−0.042 to +0.048): *no difference*, as in CV;
+- kernel ridge beats the polynomial by 0.284 MW, and the polynomial beats the linear model by 0.522 MW.
+
+Averaging networks pays off on the test set by the same amount it did in CV: the five-network
+average scores 3.543 MW against 3.791 for a single network (the mean of its five members), a gain
+of 0.25 MW, matching the CV gain (3.930 → 3.678).
+
+== Cross-validation, validation and test
+
+#figure(
+  image("figures/cv_val_test.png", width: 92%),
+  caption: [Each model's 5-fold CV, validation and test RMSE. The ranking is the same on all three
+  (apart from the tied SVR and kernel ridge); validation is the hardest set for every model and test
+  the easiest.],
+) <fig-sets>
+
+@fig-sets compares the three estimates. The ranking agrees on all three (apart from the tied pair),
+but every model scored
+*better on test* than in CV (by 0.05–0.18 MW) and than on validation (by 0.26–0.50 MW).
+
+The validation set is the outlier, and the reason is known. It contains three cold hours whose
+conditions suggest about 480 MW but whose actual output was about 436–449 MW, plausibly hours when
+the plant was not at full load. Every model, from every family, misses each of them by 30–49 MW,
+and those three hours alone add about 0.6 MW to XGBoost's validation RMSE (3.42 with them, 2.82
+without). The test set contains no such hours: no model misses any test hour by more than 25 MW
+(Section 6.2).
+
+Two lessons follow. First, *cross-validation was the better guide*. Five folds of about 1,340 hours
+average out unusual hours that a single split of 1,435 cannot, and CV landed within 0.18 MW of
+every test score, while validation was off by up to 0.5 MW. Second, the test scores show *no sign
+of optimism from model selection*. Choosing settings by CV can make CV scores flattering; here the
+test scores are, if anything, lower. The final numbers are not the product of tuning to a lucky
+split.
 
 = Behaviour outside the data
 #plan[1.5 pages · Fig. 21 (extrapolation)][
