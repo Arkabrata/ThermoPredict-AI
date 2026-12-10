@@ -165,4 +165,6 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Checked: the dashboard contains no data; every number comes from the API
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
+**Final test result (used once, Phase 7):** XGBoost, RMSE **2.926 MW** (95% CI 2.73–3.14), MAE 2.160 MW, R² 0.970, on 1,435 held-out rows (mean baseline: 16.938 MW).
+
 **Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW). Best neural network: average of five 64 × 64 tanh networks, RMSE 3.953 MW; CV RMSE 3.678 MW.

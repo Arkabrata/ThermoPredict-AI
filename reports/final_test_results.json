@@ -1,0 +1,148 @@
+{
+  "created_utc": "2026-12-10T09:57:14+00:00",
+  "test_file": {
+    "path": "data/processed/test.csv",
+    "rows": 1435,
+    "sha256": "3bf1f1d6d34342b039a984a9eb0530735ce138144666ee8dd77d19de59cd16b1"
+  },
+  "train_file": {
+    "path": "data/processed/train.csv",
+    "rows": 6698,
+    "sha256": "7d0fdbc0307bff2ac5960481de7126f58e01a76c61042403378d5f54dd7167c6"
+  },
+  "bootstrap": {
+    "resamples": 2000,
+    "seed": 42
+  },
+  "models": [
+    {
+      "name": "XGBoost",
+      "rmse": 2.9257935806748288,
+      "mae": 2.159977133295677,
+      "r2": 0.9701170425058389,
+      "rmse_ci95": [
+        2.727702838113108,
+        3.142931062952526
+      ],
+      "worst_miss": -24.65092407226564,
+      "misses_over_25": 0,
+      "logged_val_rmse": 3.422
+    },
+    {
+      "name": "Random Forest",
+      "rmse": 3.1579398901196942,
+      "mae": 2.3666572822300114,
+      "r2": 0.9651868012128232,
+      "rmse_ci95": [
+        2.978569647362693,
+        3.358465921844785
+      ],
+      "worst_miss": -23.49076666666633,
+      "misses_over_25": 0,
+      "logged_val_rmse": 3.544
+    },
+    {
+      "name": "Network, 64 × 64 tanh, average of 5",
+      "rmse": 3.5432040185431717,
+      "mae": 2.6762763805125838,
+      "r2": 0.9561743333227796,
+      "rmse_ci95": [
+        3.3621344383028324,
+        3.7368543125450957
+      ],
+      "worst_miss": -21.638108504052695,
+      "misses_over_25": 0,
+      "logged_val_rmse": 3.953
+    },
+    {
+      "name": "SVR (RBF)",
+      "rmse": 3.674693789298641,
+      "mae": 2.749021788954165,
+      "r2": 0.9528612000284841,
+      "rmse_ci95": [
+        3.4910540201718625,
+        3.868460191116227
+      ],
+      "worst_miss": -21.78271037983319,
+      "misses_over_25": 0,
+      "logged_val_rmse": 4.108
+    },
+    {
+      "name": "Kernel ridge (RBF)",
+      "rmse": 3.6777250026786064,
+      "mae": 2.844935593162328,
+      "r2": 0.95278339942651,
+      "rmse_ci95": [
+        3.5099854425733916,
+        3.8556336529425685
+      ],
+      "worst_miss": -20.555162981770366,
+      "misses_over_25": 0,
+      "logged_val_rmse": 4.094
+    },
+    {
+      "name": "Polynomial, degree 5",
+      "rmse": 3.961539663149401,
+      "mae": 3.109466828616458,
+      "r2": 0.9452146767356638,
+      "rmse_ci95": [
+        3.783732367920798,
+        4.149711287534129
+      ],
+      "worst_miss": -22.673323633093503,
+      "misses_over_25": 0,
+      "logged_val_rmse": 4.267
+    },
+    {
+      "name": "Linear, 4 inputs",
+      "rmse": 4.483205730293219,
+      "mae": 3.6116271526825687,
+      "r2": 0.9298361277640963,
+      "rmse_ci95": [
+        4.308648607446248,
+        4.669125733014184
+      ],
+      "worst_miss": -23.257022807637725,
+      "misses_over_25": 0,
+      "logged_val_rmse": 4.739
+    },
+    {
+      "name": "Mean baseline",
+      "rmse": 16.937680569467368,
+      "mae": 14.662738481402224,
+      "r2": -0.0014841677128973885,
+      "rmse_ci95": [
+        16.484971878415966,
+        17.33848806058932
+      ],
+      "worst_miss": -29.228045685279255,
+      "misses_over_25": 45,
+      "logged_val_rmse": 16.99
+    }
+  ],
+  "network_single_members_rmse": [
+    3.753031541856673,
+    3.799055380350533,
+    3.7753940532946495,
+    3.7484018782482527,
+    3.8768712610896183
+  ],
+  "rows_outside_training_range": [
+    {
+      "row_id": 8061,
+      "out_of_range": [
+        {
+          "feature": "RH",
+          "value": 25.56,
+          "training_min": 26.3,
+          "training_max": 100.15
+        }
+      ]
+    }
+  ],
+  "api_batch_identical": {
+    "linear": true,
+    "xgboost": true,
+    "network_ensemble": true
+  }
+}

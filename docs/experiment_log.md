@@ -1553,3 +1553,68 @@ Three independent checks, as for S6:
 Full suite: **112 passed**.
 
 **Finding:** **T6 confirmed.** The dashboard's only source of numbers is the API: the build carries none, the page shows none without the API, and a test keeps it that way.
+
+## E32 — The final evaluation on the test set (Step 7.1)
+
+**Script:** `scripts/final_evaluation.py` · **Results:** `reports/final_test_results.json` (written once; the script refuses to run on the test set again) · **Test file:** `data/processed/test.csv`, 1,435 rows, SHA-256 `3bf1f1d6d34342b0…` (full hash in the results file) · Date: 2026-12-10
+
+**Protocol.** Every leaderboard model and the mean baseline, with the settings chosen in Phases 2–4, fitted on the **training set only** (6,698 rows). Nothing was tuned or changed after the test set was read. The three served models are the saved artefacts (exactly what the API serves); the others were refitted with their logged settings:
+- the degree-5 polynomial (standardised, least squares);
+- the Random Forest (300 trees, `max_features` 2, `min_samples_leaf` 1, seed 42);
+- kernel ridge (γ 1, λ 0.1, the project's own implementation);
+- SVR (C 100, γ 1, ε 1, standardised).
+
+The single-network row is the mean RMSE of the ensemble's five members. Uncertainty: 95% bootstrap intervals (2,000 resamples of the test rows, seed 42), and paired bootstrap differences between neighbouring ranks (the same resamples for both models).
+
+**Dry run first (validation set):** all 8 models reproduced their logged validation RMSE to 0.001 MW, and the single-network mean reproduced 4.183. The script stops if any model doesn't. Only then was it run on the test set, once.
+
+**Disclosure:** while checking the evaluation file's format, before the dry run, `head -5` printed 4 rows of `test.csv` (including PE) to the terminal. No setting depended on it: all were fixed in Phases 2–4, and none was changed afterwards.
+
+**Test results**
+
+| Model | Test RMSE | 95% CI | MAE | R² | Worst miss (actual − predicted) | CV | Val |
+|---|---|---|---|---|---|---|---|
+| **XGBoost** | **2.926** | 2.73–3.14 | 2.160 | 0.9701 | −24.65 | 3.085 | 3.422 |
+| Random Forest | 3.158 | 2.98–3.36 | 2.367 | 0.9652 | −23.49 | 3.331 | 3.544 |
+| Network, 64 × 64 tanh, average of 5 | 3.543 | 3.36–3.74 | 2.676 | 0.9562 | −21.64 | 3.678 | 3.953 |
+| SVR (RBF) | 3.675 | 3.49–3.87 | 2.749 | 0.9529 | −21.78 | 3.854 | 4.108 |
+| Kernel ridge (RBF) | 3.678 | 3.51–3.86 | 2.845 | 0.9528 | −20.56 | 3.850 | 4.094 |
+| Network, single (mean of 5 members) | 3.791 | — | — | — | — | 3.930 | 4.183 |
+| Polynomial, degree 5 | 3.962 | 3.78–4.15 | 3.109 | 0.9452 | −22.67 | 4.029 | 4.267 |
+| Linear, 4 inputs | 4.483 | 4.31–4.67 | 3.612 | 0.9298 | −23.26 | 4.536 | 4.739 |
+| Mean baseline | 16.938 | 16.48–17.34 | 14.663 | −0.0015 | −29.23 | — | 16.990 |
+
+The single network's five members scored 3.753, 3.799, 3.775, 3.748 and 3.877.
+
+**Paired differences between neighbours (test RMSE, MW, 95% bootstrap CI):**
+
+| Comparison | Difference | 95% CI |
+|---|---|---|
+| XGBoost − Random Forest | −0.232 | −0.321 to −0.152 |
+| Random Forest − network average | −0.385 | −0.490 to −0.289 |
+| Network average − SVR | −0.131 | −0.214 to −0.046 |
+| SVR − kernel ridge | −0.003 | −0.048 to +0.042 (no difference) |
+| Kernel ridge − polynomial | −0.284 | −0.354 to −0.213 |
+| Polynomial − linear | −0.522 | −0.622 to −0.421 |
+
+Every neighbouring pair is distinguishable except SVR and kernel ridge, which were already tied in CV and on validation.
+
+**Other checks:** 1 test row lies outside the training range (row_id 8061, RH 25.56). The API's `/predict/batch` returns exactly the serving code's predictions for all three served models on all 1,435 rows.
+
+**Verdicts (U1–U6, recorded at the end of Phase 6)**
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| U1 | Mean baseline about 17 MW (P1, Phase 1) | 16.938 | ✅ (P1 confirmed) |
+| U2 | XGBoost between 2.9 and 3.8 MW | 2.926 | ✅ (near the lower bound) |
+| U3 | Ranking: XGBoost, RF, network average, kernel ridge / SVR, polynomial, linear | Exactly this order; SVR ahead of kernel ridge by 0.003 (no real difference) | ✅ |
+| U4 | Every model misses at least one hour by more than 25 MW | No model does; the worst miss is −24.65 MW (XGBoost). Only the mean baseline has 45 | ❌ Refuted |
+| U5 | About 2 rows (0–5) flagged | 1 | ✅ |
+| U6 | API predictions equal the serving code | Identical for all 3 | ✅ |
+
+**Findings**
+1. **The final ranking is the one chosen by cross-validation, and it isn't noise:** every gap between neighbours excludes zero, except the tie between SVR and kernel ridge. XGBoost is best on test (2.926 MW, R² 0.970), 0.23 MW ahead of the Random Forest and 1.56 MW ahead of the linear model.
+2. **Every model scored better on test than on CV (by 0.05–0.18 MW) and on validation (by 0.26–0.50 MW).** The validation set contained three unusual cold hours that every model missed by 30–49 MW. Without them, XGBoost scored 2.821 on validation, much closer to its 2.926 on test. The test set has no such hours.
+3. **U4 is refuted, and it shows what the "error floor" was:** a property of three hours in the validation set, not of the models. Predicting it for the test set assumed that such hours occur everywhere; at least in this sample of 1,435 test hours, they don't. Whether they're measurement problems or real operating conditions (for example, the plant not at full load) can't be decided from this data.
+4. **Cross-validation was the better guide to test performance than the single validation set** (CV within 0.05–0.18 MW of test; validation 0.26–0.50 MW away). Five folds of 1,340 rows average out unusual hours that a single split of 1,435 rows can't.
+5. **The served API reproduces the final evaluation exactly** (U6), so the scores reported here are the scores of the deployed models.

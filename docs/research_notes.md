@@ -528,3 +528,37 @@ Phase 7 writes the technical report and makes **the single final evaluation on t
 | U6 | **The served models' test predictions through `/predict/batch` equal the serving code's exactly.** | E24 and E30: the API adds nothing to the numbers. |
 
 Each prediction will be marked as confirmed or refuted in the Phase 7 notes.
+
+---
+
+## Phase 7 — Final evaluation and report
+
+**Code:** `scripts/final_evaluation.py` · **Results:** `reports/final_test_results.json` · **Full results:** [experiment_log.md](experiment_log.md), E32
+**Data:** the test set (1,435 rows) was used here, **once**, after a dry run on validation reproduced every logged score. Nothing was tuned afterwards.
+
+### Verdicts on predictions U1–U6 (recorded at the end of Phase 6)
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| U1 | Mean baseline about 17 MW | 16.938 MW | ✅ (also closes **P1**, pending since Phase 1) |
+| U2 | XGBoost's test RMSE between 2.9 and 3.8 MW | **2.926 MW** (95% CI 2.73–3.14) | ✅ |
+| U3 | The ranking holds | XGBoost < RF < network average < SVR ≈ kernel ridge < polynomial < linear; every gap clear of zero except SVR vs kernel ridge | ✅ |
+| U4 | Every model misses at least one test hour by more than 25 MW | No model does (worst −24.65 MW) | ❌ Refuted |
+| U5 | About 2 rows flagged as outside the training range | 1 | ✅ |
+| U6 | The API's predictions equal the serving code's | Identical, all 3 served models | ✅ |
+
+Five confirmed, one refuted. **U4's refutation is the informative one:** the "error floor" seen in every model family came from three unusual cold hours in the validation set, not from the models. The test set has no such hours, which is also why every model scored better on test than on validation (by 0.26–0.50 MW). Cross-validation was the closer guide (every model within 0.05–0.18 MW of its test score).
+
+### Final test leaderboard
+
+| Model | Test RMSE (95% CI) | Test MAE | Test R² | CV RMSE | Val RMSE |
+|---|---|---|---|---|---|
+| **XGBoost** | **2.926** (2.73–3.14) | **2.160** | **0.970** | 3.085 | 3.422 |
+| Random Forest | 3.158 (2.98–3.36) | 2.367 | 0.965 | 3.331 | 3.544 |
+| Network, 64 × 64 tanh, average of 5 | 3.543 (3.36–3.74) | 2.676 | 0.956 | 3.678 | 3.953 |
+| SVR (RBF) | 3.675 (3.49–3.87) | 2.749 | 0.953 | 3.854 | 4.108 |
+| Kernel ridge (RBF) | 3.678 (3.51–3.86) | 2.845 | 0.953 | 3.850 | 4.094 |
+| Network, single (5-seed mean) | 3.791 | — | — | 3.930 | 4.183 |
+| Polynomial, degree 5 | 3.962 (3.78–4.15) | 3.109 | 0.945 | 4.029 | 4.267 |
+| Linear, 4 inputs | 4.483 (4.31–4.67) | 3.612 | 0.930 | 4.536 | 4.739 |
+| Mean baseline | 16.938 (16.48–17.34) | 14.663 | −0.002 | — | 16.990 |
