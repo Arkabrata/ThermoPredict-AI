@@ -9,6 +9,7 @@
 #set par(justify: true, leading: 0.62em)
 #set heading(numbering: "1.1")
 #show heading.where(level: 1): it => block(above: 1.6em, below: 0.9em, text(size: 13pt, it))
+#import "predictions.typ": prediction-table, prediction-counts
 
 // A visible planning note (removed as each section is written).
 #let plan(pages, body) = block(
@@ -542,12 +543,58 @@ the fourth tests each limit at its edge and $10^(-9)$ either side of it. The pro
 automated tests run in about 5 seconds.
 
 = The prediction record
-#plan[1.5 pages · one table (all 39 predictions, compact) or a summary table + appendix][
-  Every prediction (P1–P7, Q1–Q7, R1–R7, S1–S6, T1–T6, U1–U6) with its verdict. Counts confirmed /
-  partly / refuted / untested. What the refuted ones taught: Q7 (degree 5 beat degree 3), R3 (a single
-  network only tied the kernels), S5 (the first API crashed on bad input), U4 (the error floor was
-  three hours, not the models).
-]
+
+At the end of every phase, the expected results of the next were written down with their
+reasoning and committed before any of its code existed; each was later judged against the
+evidence. @tab-verdicts counts the 39 verdicts, and Appendix A lists every prediction with its
+result.
+
+#figure(
+  table(
+    columns: (auto, auto),
+    align: (left, right),
+    stroke: none,
+    inset: (x: 8pt, y: 3.5pt),
+    table.hline(),
+    table.header([*Verdict*], [*Predictions*]),
+    table.hline(stroke: 0.5pt),
+    [Confirmed], [#prediction-counts.at("Confirmed")],
+    [Confirmed, with a stated qualification], [#prediction-counts.at("Confirmed, qualified")],
+    [Partly refuted (half wrong, or wrong as first built)], [#prediction-counts.at("Partly refuted")],
+    [Refuted], [#prediction-counts.at("Refuted")],
+    [Not tested], [#prediction-counts.at("Not tested")],
+    table.hline(),
+  ),
+  caption: [The 39 predictions (P1–P7, Q1–Q7, R1–R7, S1–S6, T1–T6, U1–U6) by verdict, counted
+  from the project's research notes by a script.],
+) <tab-verdicts>
+
+Most confirmations were expected: once the data had been explored, many outcomes followed from
+basic properties of the models. Their value is that they were stated in advance, with a number
+attached, so they could have failed. The *qualified* confirmations record where a prediction was
+right in direction but not in detail: the coefficient instability that P6 predicted was real but
+practically small (±2%), and S2 expected the networks to extrapolate like the linear model, when
+in fact they bend towards flat. P1, the mean baseline's RMSE, was written before any model existed
+and could only be closed at the very end, on the test set (U1: 16.938 MW).
+
+The misses taught the most:
+
+- *Q7 (refuted):* polynomial degrees 3 to 6 differed on validation by under 0.1 MW, which looked
+  like noise. Paired cross-validation showed degree 5 beating degree 3 on all five folds, by
+  4.7 standard errors. A single split has no error bar; paired folds do.
+- *R3 (partly refuted):* a far more flexible model was expected to beat the kernel methods. One
+  network only tied them; it is still a smooth function and landed with the other smooth models.
+  Averaging five networks did beat them.
+- *S5 (wrong as first built):* the API's validation was expected never to crash. Its first
+  version did, through its own error messages and through numeric overflow (Section 7.1). The
+  prediction was right about the goal and wrong about the code, until the code was fixed.
+- *U4 (refuted):* every model was expected to miss some test hour by over 25 MW, because every
+  model had missed three validation hours by 31–49 MW. None did; the "floor" was a property of
+  three hours (Section 6.2).
+
+One prediction, R2 (that a network trained on unscaled inputs would stall), was never run; the
+Phase 2 study of gradient descent had already shown the mechanism, so it was left open rather than
+claimed.
 
 = Limitations and future work
 #plan[0.75 page][
@@ -569,3 +616,16 @@ automated tests run in about 5 seconds.
   (Breiman 2001), Adam (Kingma & Ba 2015), Xavier initialisation (Glorot & Bengio 2010),
   scikit-learn, FastAPI. To be checked against the original sources before inclusion.
 ]
+
+#pagebreak(weak: true)
+#heading(numbering: none)[Appendix A. Every prediction and its verdict]
+#text(size: 9pt)[Predictions are listed in the order they were made, by phase (P: Phase 2,
+Q: Phase 3, R: Phase 4, S: Phase 5, T: Phase 6, U: Phase 7). Results are quoted from the research
+notes; the experiment log has the full evidence. P1 was judged on validation in Phase 2 and closed
+on the test set by U1.]
+#v(4pt)
+#{
+  set text(size: 7.8pt)
+  set par(justify: false)
+  prediction-table
+}
