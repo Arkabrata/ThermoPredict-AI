@@ -1,5 +1,7 @@
 import type { Experiments } from './api'
 
+const REPORT_URL = 'https://github.com/Arkabrata/ThermoPredict-AI/blob/main/report/thermopredict_report.pdf'
+
 const fmt = (x: number | null, digits = 3) => (x === null ? '—' : x.toFixed(digits))
 
 /** Every model compared in Phases 2–4, best cross-validated RMSE first. Bars start at zero. */
@@ -49,8 +51,20 @@ export default function Leaderboard({ board }: { board: Experiments }) {
       <p className="muted small">
         Lower is better. {board.cv}; validation on {board.validation_rows.toLocaleString('en')} rows. For
         scale, the {board.baseline.name.toLowerCase()} scores {fmt(board.baseline.val_rmse)} MW on validation (
-        {board.baseline.experiment}). Test set used: {board.test_set_used ? 'yes' : 'no'} (reserved for the
-        final report). Source: {board.source}.
+        {board.baseline.experiment}).{' '}
+        {board.test_set_used ? (
+          'These scores include the test set.'
+        ) : (
+          <>
+            These scores come from cross-validation and validation only; the held-out test set was used once,
+            at the end, for the final results in the{' '}
+            <a href={REPORT_URL} target="_blank" rel="noreferrer">
+              technical report
+            </a>
+            .
+          </>
+        )}{' '}
+        Source: {board.source}.
       </p>
     </>
   )
