@@ -562,3 +562,27 @@ Five confirmed, one refuted. **U4's refutation is the informative one:** the "er
 | Polynomial, degree 5 | 3.962 (3.78–4.15) | 3.109 | 0.945 | 4.029 | 4.267 |
 | Linear, 4 inputs | 4.483 (4.31–4.67) | 3.612 | 0.930 | 4.536 | 4.739 |
 | Mean baseline | 16.938 (16.48–17.34) | 14.663 | −0.002 | — | 16.990 |
+
+### The technical report
+
+**File:** [report/thermopredict_report.pdf](../report/thermopredict_report.pdf) (13 pages, A4) · **Source:** `report/thermopredict_report.typ` (Typst 0.15.1) · **Generated inputs:** `report/make_figures.py` (three new figures and two cropped ones, from the committed results files) and `report/make_tables.py` (the 39 predictions and their counts, read from these notes).
+
+Written for technical reviewers: the problem and data, the evaluation protocol, what the data shows, the four model families with a table of every from-scratch check, the final results with intervals and paired differences, behaviour outside the data, the served system, the prediction record, limitations and reproducibility. Seven references, each checked against its source; one candidate (Kaya et al. 2012) was left out because its details couldn't be confirmed.
+
+**How it was kept honest**
+- Every number came from the experiment log, the results files or these notes, never from memory. Checking drafts against those sources caught and corrected, before publication: an overstated ranking claim ("exactly" the CV order, when SVR and kernel ridge swap), a miss range (30–49 → 31–49 MW), a misdescribed request count, a misquoted formula, a claim that all four consistency tests had been broken on purpose (three had), a wrong model-family count and an unchecked correlation.
+- The figures and the prediction table are generated from committed files, so the report cannot drift from the evaluation. Each crop of an existing figure is guarded: the cut must pass through a blank band of pixels.
+- A final scan of the source found no drafting words, no reference to a missing section, no unused label and no uncited reference.
+- The build is reproducible: the document date is fixed, so two builds of the same commit are byte-identical (they weren't at first: Typst embeds the build time). The PDF's cover names the commit it was built from.
+
+### Limitations of Phase 7
+
+- The test evaluation is a single split of 1,435 hours; its intervals (about ±0.2 MW for XGBoost) are the honest limit on how precisely the final scores are known.
+- While checking the evaluation file's format before the dry run, 4 test rows were printed to the terminal (disclosed in E32); no setting depended on them.
+- The report summarises; derivations and every experiment remain in the documentation it cites (E01–E32).
+
+### Project summary
+
+ThermoPredict-AI set out to predict a combined cycle power plant's output from four ambient measurements, and to do it in a way that could be trusted. The final model, XGBoost, predicts held-out hours with an RMSE of 2.926 MW (R² 0.970), against 16.94 MW for the mean, and the ranking of eight models chosen by cross-validation held on a test set used once. Along the way, the key algorithms were built from scratch and verified, 39 predictions were recorded before their results (29 confirmed, 5 with qualifications, 2 partly refuted, 2 refuted, 1 untested), and the chosen models were served through a tested API and dashboard shown to reproduce the evaluated numbers exactly.
+
+The refuted predictions were the most instructive: a single validation split cannot rank close models (Q7); one flexible model is not automatically better than a good smooth one (R3); robust validation must cover the error path, not just the inputs (S5); and a pattern seen in three unusual hours says little about the next thousand (U4).

@@ -121,6 +121,16 @@ npm --prefix frontend install
 npm --prefix frontend run dev
 ```
 
+Rebuild the technical report (needs [Typst](https://typst.app) 0.15; output is byte-identical for a given commit):
+
+```bash
+python report/make_figures.py && python report/make_tables.py
+```
+
+```bash
+typst compile --root . --input commit=$(git rev-parse --short HEAD) report/thermopredict_report.typ report/thermopredict_report.pdf
+```
+
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
 
 ## Roadmap
@@ -163,7 +173,9 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] TypeScript types generated from the API's OpenAPI schema (a renamed field fails the build)
   - [x] Sweep chart: one input across its range, all three models live via `/predict/batch`
   - [x] Checked: the dashboard contains no data; every number comes from the API
-- [ ] **Phase 7 — Technical report** and the single final test-set evaluation
+- [x] **Phase 7 — Technical report** and the single final test-set evaluation
+  - [x] The test set, evaluated once (`scripts/final_evaluation.py`; dry run on validation first)
+  - [x] Technical report: [report/thermopredict_report.pdf](report/thermopredict_report.pdf) (13 pages)
 
 **Final test result (used once, Phase 7):** XGBoost, RMSE **2.926 MW** (95% CI 2.73–3.14), MAE 2.160 MW, R² 0.970, on 1,435 held-out rows (mean baseline: 16.938 MW).
 
