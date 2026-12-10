@@ -38,6 +38,7 @@ out = {"package": thermopredict.__file__, "artifacts": str(api.ARTIFACTS), "stat
 with TestClient(api.app) as c:
     out["status"].append(c.get("/health").status_code)
     out["status"].append(c.get("/models").status_code)
+    out["status"].append(c.get("/experiments").status_code)
     for m in models:
         r = c.post("/predict", json={**good, "model": m}); out["status"].append(r.status_code)
         out["pe"][m] = r.json()["PE_MW"]

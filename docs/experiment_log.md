@@ -1409,3 +1409,28 @@ The page now shows the status (`ok`; artefacts built 2026-12-10T07:56:42 from co
 2. **CORS is enforced by the browser, not the server.** The API answered every blocked request; a different port alone (`5173` vs `8000`) makes a different origin. CORS decides which *web pages* may read responses. **It isn't access control:** any non-browser client can still call the API, which has no authentication (a Phase 5 limitation that still stands).
 3. **What the page sees is deliberately vague** ("Failed to fetch"); the reason is only in the browser console. The dashboard therefore shows the raw error and logs it to the console, so the cause can be found.
 4. **For disallowed origins, a JSON POST is never sent:** the preflight fails first. A plain GET is still answered, just not readable by the page.
+
+## E27 — The leaderboard endpoint and view (Step 6.2)
+
+**Data:** `src/thermopredict/leaderboard.json` (ships inside the package, so the API needs no `docs/` or `data/` folder) · **API:** `GET /experiments` · **Dashboard:** `frontend/src/Leaderboard.tsx` · **Tests:** `tests/test_experiments.py` (6) · Decision (2026-12-10): the leaderboard comes from the API, not from a file in the dashboard, so the dashboard stays a pure API client (T6). **The test set is not touched.**
+
+**What's served:** the 8 models of the Phase 4 cross-validated leaderboard (`research_notes.md`), each with its name, family, phase, experiment-log entries, CV RMSE, validation RMSE / MAE / R² (null where never computed: the single-network row), and `served_as`, the `/models` name if it's one of the three served models. Plus the mean baseline (E01: val RMSE 16.990, MAE 14.664) for scale, and `test_set_used: false`. The file is validated against a declared schema at start-up: unknown fields are refused, `served_as` must be a served model name, and `test_set_used` must be `false`. The endpoint returns the models sorted by CV RMSE, best first.
+
+**Tying it to its sources (tests):**
+
+| Test | Checks |
+|---|---|
+| Matches the research notes | Parses the Phase 4 leaderboard table in `research_notes.md` and requires **every row to be identical** (name and all four numbers) |
+| Baseline | Equals E01's validation row in `experiment_log.md` |
+| Experiment IDs | Every cited entry (E03, E06, E11, E13–E15, E18, E19, E01) is a heading in the experiment log |
+| Served models | The three `served_as` rows equal their own `metadata.json` (CV RMSE; validation RMSE and MAE to 3 decimals) |
+| Order, test-set flag | Best first (XGBoost); `test_set_used` is `false` |
+
+Changing one number in the JSON (SVR's CV RMSE, 3.854 → 3.855) makes the research-notes test fail; restoring it makes it pass. The S6 isolation test now also calls `/experiments` from a copy with no `docs/` or `data/`. Full suite: **79 passed**.
+
+**In the browser:** the dashboard shows the leaderboard below the served models. Each row has the rank, name, family and phase, a bar for CV RMSE, the three validation scores and the log entries; the three served models are highlighted and badged. The bars start at zero and are exactly proportional (measured: XGBoost 117 px of a 173 px track = 68.0% = 3.085 / 4.536). A first version capped the longest bar's width to make room for its label, which would have distorted only that bar; the label was moved beside a separate track before the check. At phone width (375 px) the page doesn't scroll sideways; the table scrolls inside its card.
+
+**Findings**
+1. **One source of truth, enforced by a test.** The leaderboard numbers exist in the research notes (for people) and in `leaderboard.json` (for the API). Rather than trusting copies to stay equal, a test parses the documentation table and fails on any difference, down to 0.001 MW.
+2. **Bars that start at zero make the differences look modest, and they are.** The best model's CV RMSE is 68% of the worst one's, a 1.45 MW gap on errors of 3–4.5 MW. For scale, the mean baseline (17 MW) would be almost four times the longest bar; it's stated in the note under the table rather than drawn.
+3. **Limitation:** on a phone, the scores start off-screen (the table scrolls sideways inside its card). A narrow-screen layout isn't built.

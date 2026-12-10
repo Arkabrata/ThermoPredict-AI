@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { API_BASE, getJson, type Health, type ModelsInfo } from './api'
+import { API_BASE, getJson, type Experiments, type Health, type ModelsInfo } from './api'
+import Leaderboard from './Leaderboard'
 
 type Load<T> = { state: 'loading' } | { state: 'ok'; data: T } | { state: 'error'; message: string }
 
@@ -20,6 +21,7 @@ function useApi<T>(path: string): Load<T> {
 export default function App() {
   const health = useApi<Health>('/health')
   const models = useApi<ModelsInfo>('/models')
+  const experiments = useApi<Experiments>('/experiments')
 
   return (
     <main>
@@ -75,6 +77,13 @@ export default function App() {
             </tbody>
           </table>
         )}
+      </section>
+
+      <section className="card" aria-labelledby="leaderboard-title">
+        <h2 id="leaderboard-title">Leaderboard: every model compared (Phases 2–4)</h2>
+        {experiments.state === 'loading' && <p>Loading…</p>}
+        {experiments.state === 'error' && <p className="error">Not available: {experiments.message}</p>}
+        {experiments.state === 'ok' && <Leaderboard board={experiments.data} />}
       </section>
     </main>
   )

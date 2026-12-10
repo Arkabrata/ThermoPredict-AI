@@ -33,3 +33,24 @@ export interface ModelsInfo {
   training_rows: number
   models: Record<string, ServedModel>
 }
+
+export interface Experiment {
+  name: string
+  family: 'linear' | 'kernel' | 'neural network' | 'tree ensemble'
+  phase: number
+  experiment: string
+  cv_rmse: number
+  val_rmse: number
+  val_mae: number | null
+  val_r2: number | null
+  served_as: string | null
+}
+
+export interface Experiments {
+  source: string
+  cv: string
+  validation_rows: number
+  test_set_used: false
+  baseline: { name: string; experiment: string; val_rmse: number; val_mae: number }
+  models: Experiment[]
+}

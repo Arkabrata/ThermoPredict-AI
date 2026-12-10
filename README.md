@@ -35,8 +35,9 @@ ThermoPredict-AI/
 ├── src/
 │   └── thermopredict/
 │       ├── serving.py  # Loads saved models and predicts (used by the API)
-│       └── api.py      # FastAPI app: /health, /models, /predict, /predict/batch
-├── tests/            # pytest suite for the serving code and the API (61 tests)
+│       ├── api.py      # FastAPI app: /health, /models, /experiments, /predict, /predict/batch
+│       └── leaderboard.json  # Phase 2–4 leaderboard served by /experiments
+├── tests/            # pytest suite for the serving code and the API
 └── scripts/
     ├── download_dataset.py   # Fetches the UCI dataset → data/raw/ccpp.csv
     ├── inspect_dataset.py    # Read-only validation of the raw data
@@ -155,6 +156,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] pytest suite, including checks that the API never reads the test set
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
   - [x] Vite + React + TypeScript app; API status and served models; CORS for the dashboard only
+  - [x] Leaderboard of every model (`GET /experiments`, tested against the research notes)
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
 **Current best (validation):** XGBoost (depth 6, η 0.03, subsample 0.8, 2,306 trees), RMSE 3.422 MW; CV RMSE 3.085 MW (mean baseline: 16.990 MW). Best neural network: average of five 64 × 64 tanh networks, RMSE 3.953 MW; CV RMSE 3.678 MW.

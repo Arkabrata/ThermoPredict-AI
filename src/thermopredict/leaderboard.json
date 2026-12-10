@@ -1,0 +1,30 @@
+{
+  "source": "docs/research_notes.md, 'Cross-validated leaderboard at the end of Phase 4'",
+  "cv": "5-fold cross-validation on the training set (6,698 rows, seed 42); the same folds for every model",
+  "validation_rows": 1435,
+  "test_set_used": false,
+  "baseline": {
+    "name": "Mean baseline (predict the training mean)",
+    "experiment": "E01",
+    "val_rmse": 16.990,
+    "val_mae": 14.664
+  },
+  "models": [
+    {"name": "Linear, 4 inputs", "family": "linear", "phase": 2, "experiment": "E03",
+     "cv_rmse": 4.536, "val_rmse": 4.739, "val_mae": 3.649, "val_r2": 0.922, "served_as": "linear"},
+    {"name": "Polynomial, degree 5", "family": "linear", "phase": 2, "experiment": "E06, E11",
+     "cv_rmse": 4.029, "val_rmse": 4.267, "val_mae": 3.113, "val_r2": 0.937, "served_as": null},
+    {"name": "Network, 64 × 64 tanh, single (5-seed mean)", "family": "neural network", "phase": 4, "experiment": "E18",
+     "cv_rmse": 3.930, "val_rmse": 4.183, "val_mae": null, "val_r2": null, "served_as": null},
+    {"name": "SVR (RBF)", "family": "kernel", "phase": 3, "experiment": "E15",
+     "cv_rmse": 3.854, "val_rmse": 4.108, "val_mae": 2.774, "val_r2": 0.942, "served_as": null},
+    {"name": "Kernel ridge (RBF)", "family": "kernel", "phase": 3, "experiment": "E15",
+     "cv_rmse": 3.850, "val_rmse": 4.094, "val_mae": 2.865, "val_r2": 0.942, "served_as": null},
+    {"name": "Network, 64 × 64 tanh, average of 5", "family": "neural network", "phase": 4, "experiment": "E19",
+     "cv_rmse": 3.678, "val_rmse": 3.953, "val_mae": 2.688, "val_r2": 0.946, "served_as": "network_ensemble"},
+    {"name": "Random Forest", "family": "tree ensemble", "phase": 3, "experiment": "E13",
+     "cv_rmse": 3.331, "val_rmse": 3.544, "val_mae": 2.343, "val_r2": 0.957, "served_as": null},
+    {"name": "XGBoost", "family": "tree ensemble", "phase": 3, "experiment": "E14",
+     "cv_rmse": 3.085, "val_rmse": 3.422, "val_mae": 2.165, "val_r2": 0.959, "served_as": "xgboost"}
+  ]
+}

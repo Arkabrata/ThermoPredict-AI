@@ -6,6 +6,9 @@
   --border: #e7e5e4;
   --ok: #15803d;
   --error: #b91c1c;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --highlight: #eff6ff;
   font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
   line-height: 1.5;
   color: var(--text);
@@ -21,6 +24,9 @@
     --border: #44403c;
     --ok: #4ade80;
     --error: #f87171;
+    --accent: #60a5fa;
+    --on-accent: #0c0a09;
+    --highlight: #1e293b;
   }
 }
 
@@ -85,4 +91,51 @@ td {
 .num {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.small {
+  font-size: 0.82rem;
+}
+
+.leaderboard td {
+  vertical-align: top;
+}
+
+.leaderboard tr.served td {
+  background: var(--highlight);
+}
+
+.badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.75rem;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.bar-col {
+  width: 34%;
+  min-width: 180px;
+}
+
+.bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bar-track {
+  flex: 1;
+}
+
+.bar {
+  height: 12px;
+  border-radius: 0 3px 3px 0;
+  background: var(--accent);
+}
+
+.bar-value {
+  width: 3.5em;
 }

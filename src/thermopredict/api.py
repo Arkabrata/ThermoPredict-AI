@@ -3,6 +3,7 @@
 Endpoints
   GET  /health    is the service up, and which artefacts did it load?
   GET  /models    the served models, their settings and their CV / validation scores
+  GET  /experiments   the Phase 2–4 leaderboard (every model compared, best first)
   POST /predict   predict PE (MW) for one set of inputs
   POST /predict/batch   the same for up to 10,000 rows in one request
 
@@ -18,6 +19,7 @@ controls which web pages may *read* responses; it is not access control.
 """
 
 from contextlib import asynccontextmanager
+import json
 import math
 import os
 from pathlib import Path
@@ -35,6 +37,7 @@ from . import FEATURES, serving
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 ARTIFACTS = Path(os.environ.get("THERMOPREDICT_ARTIFACTS", PROJECT_ROOT / "artifacts"))
+LEADERBOARD = Path(__file__).with_name("leaderboard.json")   # ships with the package
 CORS_ORIGINS = [o.strip() for o in os.environ.get(
     "THERMOPREDICT_CORS_ORIGINS", "http://localhost:5173,http://127.0.0.1:5173").split(",") if o.strip()]
 
@@ -45,6 +48,7 @@ STATE = {}                         # filled at start-up: models, metadata
 @asynccontextmanager
 async def lifespan(app):
     STATE["models"], STATE["meta"] = serving.load_all(ARTIFACTS)
+    STATE["experiments"] = Experiments.model_validate(json.loads(LEADERBOARD.read_text()))
     yield
     STATE.clear()
 
@@ -141,6 +145,38 @@ class BatchResponse(BaseModel):
     predictions: list[BatchPrediction] = Field(description="One per input row, in the same order")
 
 
+class Baseline(BaseModel):
+    name: str
+    experiment: str
+    val_rmse: float
+    val_mae: float
+
+
+class Experiment(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    family: Literal["linear", "kernel", "neural network", "tree ensemble"]
+    phase: int
+    experiment: str = Field(description="Experiment-log entries (docs/experiment_log.md)")
+    cv_rmse: float = Field(description="5-fold CV RMSE on the training set, MW")
+    val_rmse: float
+    val_mae: float | None
+    val_r2: float | None
+    served_as: ModelName | None = Field(description="Name in /models if this model is served")
+
+
+class Experiments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source: str
+    cv: str
+    validation_rows: int
+    test_set_used: Literal[False]
+    baseline: Baseline
+    models: list[Experiment] = Field(description="Best cross-validated model first")
+
+
 def out_of_range(inputs, training_range):
     """Inputs outside [min, max] of the training data, one feature at a time.
 
@@ -161,6 +197,12 @@ def health():
     meta = STATE["meta"]
     return {"status": "ok", "models": list(STATE["models"]),
             "artefacts_created_utc": meta["created_utc"], "artefacts_git_commit": meta["git_commit"]}
+
+
+@app.get("/experiments", response_model=Experiments)
+def experiments():
+    board = STATE["experiments"]
+    return board.model_copy(update={"models": sorted(board.models, key=lambda m: m.cv_rmse)})
 
 
 @app.get("/models")
