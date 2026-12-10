@@ -7,7 +7,12 @@ import type { Endpoints, PredictResponse } from './generated/api'
 // scripts/export_openapi.py): rename a field in the API and this build fails (T4).
 export type * from './generated/api'
 
-export const API_BASE: string = import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000'
+// Development falls back to the local API. A production build must be told where the API
+// is (VITE_API_URL, read at build time); without it, every request fails with this message
+// instead of silently calling 127.0.0.1 on the visitor's own machine.
+const configured: string | undefined = import.meta.env.VITE_API_URL
+export const API_BASE: string = configured ?? (import.meta.env.DEV ? 'http://127.0.0.1:8000' : '')
+const MISSING_API_URL = 'This build has no API address: set VITE_API_URL and rebuild'
 
 // Lookup tables by path, built from the generated endpoint list.
 type GetEndpoints = { [K in keyof Endpoints as K extends `GET ${infer P}` ? P : never]: Endpoints[K] }
@@ -22,6 +27,7 @@ export type PostBody<P extends PostPath> = Post<P>['body']
 export type ModelName = PredictResponse['model']
 
 export async function getJson<P extends GetPath>(path: P): Promise<GetResponse<P>> {
+  if (!API_BASE) throw new Error(MISSING_API_URL)
   const response = await fetch(`${API_BASE}${path}`)
   if (!response.ok) {
     throw new Error(`${path}: HTTP ${response.status}`)
@@ -52,6 +58,7 @@ export async function postJson<P extends PostPath>(
   body: PostBody<P>,
   signal?: AbortSignal,
 ): Promise<Post<P>['response']> {
+  if (!API_BASE) throw new Error(MISSING_API_URL)
   const response = await fetch(`${API_BASE}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

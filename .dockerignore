@@ -1,0 +1,9 @@
+# Build context for Dockerfile.vercel: only the serving code and models go in.
+*
+!requirements-serve.txt
+!src/thermopredict/
+!artifacts/linear.json
+!artifacts/xgboost.json
+!artifacts/network_ensemble.npz
+!artifacts/metadata.json
+**/__pycache__

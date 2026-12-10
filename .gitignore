@@ -21,11 +21,17 @@ data/processed/*
 !data/raw/.gitkeep
 !data/processed/.gitkeep
 
-# Models / artifacts (rebuilt by scripts/train_final_models.py)
+# Models / artifacts. The four served model files ARE committed: the deployed API
+# (Dockerfile.vercel) is built from the repository and needs them. They are rebuilt
+# byte-for-byte by scripts/train_final_models.py, so committing them changes nothing.
 models/*.pkl
 models/*.joblib
 artifacts/*
 !artifacts/.gitkeep
+!artifacts/linear.json
+!artifacts/xgboost.json
+!artifacts/network_ensemble.npz
+!artifacts/metadata.json
 
 # OS / editor
 .DS_Store

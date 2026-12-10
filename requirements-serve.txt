@@ -1,0 +1,9 @@
+# Only what the served API needs (deployment image; see docs/deployment.md).
+# Research, training and tests use requirements.txt. Versions match it.
+fastapi==0.166.0
+pydantic==2.14.4
+uvicorn==0.56.0
+numpy==2.5.5
+# The CPU-only build of XGBoost: same library and version, without the GPU
+# libraries the standard Linux wheel pulls in (5.8 MB instead of 57.6 MB + NCCL).
+xgboost-cpu==3.4.1

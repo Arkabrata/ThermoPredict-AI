@@ -1,0 +1,110 @@
+{
+  "created_utc": "2026-12-10T07:56:42+00:00",
+  "git_commit": "5712dec",
+  "features": [
+    "AT",
+    "V",
+    "AP",
+    "RH"
+  ],
+  "target": "PE",
+  "units": {
+    "AT": "°C",
+    "V": "cm Hg",
+    "AP": "mbar",
+    "RH": "%",
+    "PE": "MW"
+  },
+  "training_data": {
+    "file": "data/processed/train.csv",
+    "rows": 6698,
+    "sha256": "7d0fdbc0307bff2ac5960481de7126f58e01a76c61042403378d5f54dd7167c6"
+  },
+  "training_range": {
+    "AT": {
+      "min": 2.34,
+      "max": 37.11
+    },
+    "V": {
+      "min": 25.36,
+      "max": 81.56
+    },
+    "AP": {
+      "min": 992.89,
+      "max": 1033.3
+    },
+    "RH": {
+      "min": 26.3,
+      "max": 100.15
+    },
+    "PE": {
+      "min": 420.26,
+      "max": 495.76
+    }
+  },
+  "libraries": {
+    "python": "3.12.16",
+    "numpy": "2.5.5",
+    "xgboost": "3.4.1",
+    "scikit-learn": "1.9.1"
+  },
+  "models": {
+    "linear": {
+      "description": "Linear regression on the four inputs (normal equation)",
+      "settings": {},
+      "experiment": "E03",
+      "cv_rmse": 4.536,
+      "validation": {
+        "rmse": 4.7388,
+        "mae": 3.649,
+        "r2": 0.9222
+      }
+    },
+    "xgboost": {
+      "description": "XGBoost gradient-boosted trees",
+      "settings": {
+        "max_depth": 6,
+        "eta": 0.03,
+        "subsample": 0.8,
+        "objective": "reg:squarederror",
+        "seed": 42,
+        "tree_method": "hist",
+        "rounds": 2306
+      },
+      "experiment": "E14",
+      "cv_rmse": 3.085,
+      "validation": {
+        "rmse": 3.4219,
+        "mae": 2.1652,
+        "r2": 0.9594
+      }
+    },
+    "network_ensemble": {
+      "description": "Average of five 64 × 64 tanh networks (NumPy, from scratch)",
+      "settings": {
+        "hidden": [
+          64,
+          64
+        ],
+        "optimiser": "Adam",
+        "alpha": 0.003,
+        "batch": 64,
+        "epochs": 500,
+        "seeds": [
+          42,
+          1,
+          2,
+          3,
+          4
+        ]
+      },
+      "experiment": "E19",
+      "cv_rmse": 3.678,
+      "validation": {
+        "rmse": 3.9527,
+        "mae": 2.6876,
+        "r2": 0.9459
+      }
+    }
+  }
+}

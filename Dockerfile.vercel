@@ -1,0 +1,18 @@
+# The ThermoPredict API as a container image for Vercel (see docs/deployment.md).
+# Contains only the serving package and the saved models: no data, no research
+# code, no test set (prediction S6 holds in the cloud too).
+FROM python:3.12-slim
+
+WORKDIR /app
+COPY requirements-serve.txt .
+RUN pip install --no-cache-dir -r requirements-serve.txt
+
+COPY src/thermopredict ./src/thermopredict
+COPY artifacts/linear.json artifacts/xgboost.json artifacts/network_ensemble.npz artifacts/metadata.json ./artifacts/
+
+ENV THERMOPREDICT_ARTIFACTS=/app/artifacts \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+# Vercel sends traffic to port 80 unless PORT is set.
+CMD ["sh", "-c", "uvicorn thermopredict.api:app --app-dir src --host 0.0.0.0 --port ${PORT:-80}"]

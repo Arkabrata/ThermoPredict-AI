@@ -131,6 +131,8 @@ python report/make_figures.py && python report/make_tables.py
 typst compile --root . --input commit=$(git rev-parse --short HEAD) report/thermopredict_report.typ report/thermopredict_report.pdf
 ```
 
+Deploy the API and dashboard on Vercel: [docs/deployment.md](docs/deployment.md).
+
 Full problem definition, data decisions and limitations: [docs/problem_statement.md](docs/problem_statement.md).
 
 ## Roadmap
