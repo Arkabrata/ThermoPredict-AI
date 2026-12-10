@@ -448,13 +448,98 @@ not a law of the models. It is also why every model scored better on test than o
 about the next 1,435.
 
 = From models to a served system
-#plan[1.5 pages · one small architecture diagram (new)][
-  Saved artefacts reproduce the evaluated predictions bit for bit. The FastAPI service: validation
-  (and the two crashes the first version had), the out-of-range flag, batch predictions, speed.
-  The dashboard: a pure client of the API. The checks that keep one source of truth: the
-  leaderboard vs the research notes, published vs enforced limits, schema vs generated types,
-  and no data in the dashboard. 112 automated tests.
-]
+
+A model is useful only if the numbers people see are the numbers that were evaluated. The chosen
+models were therefore served through a web API and a dashboard, and every hand-over between
+stages was checked (@fig-arch).
+
+#let stage(title, body) = box(
+  width: 100%, inset: 6pt, radius: 4pt, stroke: 0.6pt + luma(140), fill: luma(250),
+  [#text(weight: "bold", size: 8.5pt)[#title] \ #text(size: 7.5pt)[#body]],
+)
+#let arrow = align(center + horizon, text(size: 12pt, fill: luma(110))[→])
+#let check(body) = text(size: 7pt, fill: luma(70))[#body]
+
+#figure({
+  set par(justify: false)                   // diagram text: ragged, never stretched or hyphenated
+  set text(hyphenate: false)
+  grid(
+    columns: (1fr, 12pt, 1fr, 12pt, 1fr, 12pt, 1fr, 12pt, 1fr),
+    row-gutter: 5pt,
+    align: (top, horizon, top, horizon, top, horizon, top, horizon, top),
+    stage[Training data][6,698 rows; the only data the models see],
+    arrow,
+    stage[Training script][linear, XGBoost, 5 networks; fixed seeds],
+    arrow,
+    stage[Model files][three files + metadata: training range, scores, data hash],
+    arrow,
+    stage[API (FastAPI)][validation, out-of-range flag, single and batch predictions, leaderboard],
+    arrow,
+    stage[Dashboard (React)][prediction panel, sweep chart, leaderboard],
+    check[Test set read once, by a separate script],
+    [],
+    check[Retraining gives byte-identical files],
+    [],
+    check[Reloaded predictions equal training-time ones (S1)],
+    [],
+    check[Never opens a data file (S6); 112 tests],
+    [],
+    check[Types generated from the API's schema (T4); no data inside (T6)],
+  )},
+  caption: [The served system. Each stage hands numbers to the next; the line beneath each stage
+  is the check that its numbers are unchanged.],
+) <fig-arch>
+
+== The model files and the API
+
+The three served models (the linear model, XGBoost and the five-network average) are written to
+disk with everything needed to use them: the networks' scaling statistics sit in the same file as
+their weights, so they cannot be applied with the wrong ones. Reloaded by separate serving code,
+XGBoost and the networks reproduce the training-time predictions bit for bit, and the linear
+model to $10^(-13)$ MW, a difference traced to the order of floating-point additions, not to
+saving (E21). Retraining from scratch gives byte-identical files.
+
+The API (FastAPI) accepts the four inputs as strict JSON numbers within loose physical limits
+(for example, temperature between −90 and 60 °C), rejects anything else with a message naming the
+field, and returns each prediction with its out-of-range flag. Its first version failed its own
+prediction (S5): of 22 test requests, most of them deliberately invalid, 3 crashed the server and
+1 returned a
+*successful* response containing `null`. Two of the crashes came from the error message itself,
+which echoed a NaN input that JSON cannot represent; the third, and the `null`, came from an
+extreme but finite input that overflowed XGBoost's 32-bit arithmetic and the linear model. After
+two fixes, none of 28 test requests crashes it, and every invalid one gets a clear rejection
+(E22). Speed is not a constraint: a single request takes 1–2 ms and a batch of all 1,435
+validation hours about 15 ms at most, mostly in HTTP and JSON
+rather than the models (E24).
+
+Three independent checks show the API never reads the test set (S6): its code names no data
+file; a Python audit hook sees no file under `data/` opened while it serves every endpoint; and a
+copy of the service in a folder with no data at all serves identical predictions (E25).
+
+== The dashboard
+
+The dashboard is a React and TypeScript application that shows the API's status, a prediction
+panel with all three models side by side, a live version of @fig-extrap, and the full leaderboard
+of Section 5. It holds no data of its own: the production build contains none of the data values,
+and with the API stopped the page shows no numbers at all (T6, E31). Its types are generated from
+the API's published schema, so renaming a field in the API breaks the dashboard's build at the
+exact line that uses it, rather than failing silently in a browser (T4, E29). The 2,400 values in
+a set of sweeps were compared, as raw 64-bit floats, with the serving code: all identical (T2,
+E30).
+
+Testing in a real browser found bugs that unit tests had not: a stale error message left on screen
+after the input had been fixed, and a sweep whose last point, computed as
+$"lo" + ("hi" - "lo") dot 199 \/ 199$ with $"hi" = 100.2$, came out as $100.20000000000002$, just
+above the API's humidity limit, so every humidity sweep was rejected (E28, E30).
+
+== Keeping one source of truth
+
+Wherever two copies of the same numbers exist, a test compares them: the served leaderboard with
+the table in the research notes, the published input limits with the ones the API enforces, the
+committed API schema with the running application, and the dashboard's code with the data it
+must not contain. Three of these were shown to fail when a single value was changed on purpose;
+the fourth tests each limit at its edge and $10^(-9)$ either side of it. The project's 112
+automated tests run in about 5 seconds.
 
 = The prediction record
 #plan[1.5 pages · one table (all 39 predictions, compact) or a summary table + appendix][
