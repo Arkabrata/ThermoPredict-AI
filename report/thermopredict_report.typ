@@ -356,7 +356,7 @@ but every model scored
 
 The validation set is the outlier, and the reason is known. It contains three cold hours whose
 conditions suggest about 480 MW but whose actual output was about 436–449 MW, plausibly hours when
-the plant was not at full load. Every model, from every family, misses each of them by 30–49 MW,
+the plant was not at full load. Every model, from every family, misses each of them by 31–49 MW,
 and those three hours alone add about 0.6 MW to XGBoost's validation RMSE (3.42 with them, 2.82
 without). The test set contains no such hours: no model misses any test hour by more than 25 MW
 (Section 6.2).
@@ -369,12 +369,83 @@ test scores are, if anything, lower. The final numbers are not the product of tu
 split.
 
 = Behaviour outside the data
-#plan[1.5 pages · Fig. 21 (extrapolation)][
-  The three families extrapolate differently: trees exactly flat, linear keeps its slope, tanh
-  networks bend towards flat. Disagreement grows to tens of MW just past the training range, which
-  is why the API flags out-of-range inputs rather than trusting any model there. The cold hours:
-  every model missed the same three validation hours by 30–49 MW; the test set has none (U4 refuted).
-]
+
+Accuracy on held-out hours says how a model does where the data are. Two further questions matter
+for anyone using its predictions: what it does *beyond* the conditions it was trained on, and what
+it cannot predict at all.
+
+== Extrapolation
+
+To see the models' shapes, each input was swept across the whole range the served API accepts,
+with the other three held at their training medians (@fig-extrap). The three families behave in
+three different ways once an input leaves its training range (E23):
+
+- *Trees are exactly flat.* Every split in every tree uses a value seen in training, so beyond the
+  last split each tree lands in the same leaf. XGBoost's prediction is identical at every point past
+  all eight edges (four inputs, two sides each).
+- *The linear model keeps its slope.* Its prediction reaches 531 MW at −18 °C and 378 MW at 58 °C,
+  far outside the 420–496 MW the plant produced in training.
+- *The tanh networks bend towards flat.* Each tanh unit saturates as its input grows, so the
+  network tends slowly to a constant: over the 92 °C below the training range of AT, the network
+  average changes by 4.8 MW, against 184 MW for the linear model.
+
+#figure(
+  image("figures/extrapolation.png", width: 100%),
+  caption: [Each input swept beyond its training range (grey band), the others at their training
+  medians. Outside the band, XGBoost is exactly flat, the linear model keeps its slope and the
+  network average bends towards flat. Note the different y-axis scales.],
+) <fig-extrap>
+
+So the models disagree most where they know least. Just past the hottest hour in training
+(37.11 °C), XGBoost holds at 444 MW, the network average drifts to 435 MW and the linear model falls
+below 420 MW; at 45 °C with 15% humidity (other inputs mid-range) the three span 413 to 440 MW, against about 4 MW in the
+middle of the data. Nothing in the data says which is right. The served API therefore does not
+choose: every prediction carries a flag listing any input outside the training range, with that
+range. About 2 in 1,435 hours from the same distribution should be flagged by chance; 3 validation
+hours and 1 test hour were.
+
+The flag has two blind spots. It checks each input on its own, so it cannot see a *combination*
+that never occurred, such as a hot hour with a very low exhaust-vacuum reading (AT and V are correlated at
+$+0.84$). And XGBoost already goes flat *inside* the range where training data are sparse, below
+about 4 °C and 34% humidity. A joint check, such as the distance to the nearest training hours,
+would address both; it was not built.
+
+== The hours no model can predict
+
+Three validation hours stood out in every phase (@tab-cold). They were cool (6–7 °C) with an
+ordinary vacuum, conditions under which the plant normally delivers about 480 MW, yet their actual
+output was 436–449 MW. Every model, from the linear model to XGBoost, missed each of them by
+31–49 MW, and the models agreed with each other on these hours to within a few MW. The error is
+therefore not a modelling failure but information the four inputs do not contain; one plausible
+explanation is that the plant was not at full load, which the dataset's description rules out in
+principle but cannot guarantee hour by hour.
+
+#figure(
+  table(
+    columns: 7,
+    align: (left, right, right, right, right, right, right),
+    stroke: none,
+    inset: (x: 6pt, y: 3.5pt),
+    table.hline(),
+    table.header([*Hour (row)*], [*AT (°C)*], [*V (cm Hg)*], [*AP (mbar)*], [*RH (%)*],
+                 [*Actual PE*], [*Linear model's miss*]),
+    table.hline(stroke: 0.5pt),
+    [7664], [7.14], [41.22], [1016.60], [97.09], [435.58], [−43.11],
+    [3383], [6.22], [39.85], [1012.05], [86.88], [443.73], [−38.52],
+    [7398], [7.06], [41.74], [1021.95], [90.38], [448.97], [−31.09],
+    table.hline(),
+  ),
+  caption: [The three validation hours that every model missed (actual minus predicted, MW;
+  E03 residual analysis). The tree ensembles and networks missed them by up to 49 MW.],
+) <tab-cold>
+
+Because every family missed these hours, the Phase 6 notes predicted that the test set would hold
+similar ones: *every model would miss at least one test hour by more than 25 MW* (U4). It was
+*refuted*. No model misses any test hour by more than 24.65 MW (XGBoost's worst), and only the mean
+baseline exceeds 25 MW. The "error floor" was a property of three hours in the validation sample,
+not a law of the models. It is also why every model scored better on test than on validation
+(Section 5.2). The lesson is about evidence: a pattern carried by 3 hours out of 1,435 says little
+about the next 1,435.
 
 = From models to a served system
 #plan[1.5 pages · one small architecture diagram (new)][

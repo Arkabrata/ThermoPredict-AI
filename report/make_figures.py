@@ -30,6 +30,17 @@ plt.rcParams.update({"font.size": 9, "axes.edgecolor": MUTED, "axes.labelcolor":
                      "axes.spines.right": False, "savefig.dpi": 220, "savefig.bbox": "tight"})
 
 
+def extrapolation_without_title():
+    """Figure 21 without its built-in title ("Fig. 21 — ..."), which would clash with the
+    report's own figure numbering; the report's caption replaces it."""
+    im = Image.open(FIGURES / "21_extrapolation.png")
+    cut = 94                                    # in the white band between the title and the panels
+    assert im.size == (1800, 1275), f"figure 21 changed size: {im.size}"
+    band = np.asarray(im.convert("L"))[cut - 5:cut + 6, :]
+    assert (band > 250).all(), "the cut would pass through figure content"
+    im.crop((0, cut, im.size[0], im.size[1])).save(OUT / "extrapolation.png")
+
+
 def load():
     results = json.loads(RESULTS.read_text())
     board = {m["name"]: m for m in json.loads(LEADERBOARD.read_text())["models"]}
@@ -96,6 +107,7 @@ def boosting_two_panels():
 def main():
     OUT.mkdir(exist_ok=True)
     boosting_two_panels()
+    extrapolation_without_title()
     test_rmse_with_intervals()
     cv_val_test()
     for path in sorted(OUT.iterdir()):
