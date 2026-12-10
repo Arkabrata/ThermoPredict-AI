@@ -4,7 +4,8 @@
 //   typst compile --root . --input commit=$(git rev-parse --short HEAD) \
 //     report/thermopredict_report.typ report/thermopredict_report.pdf
 
-#set document(title: "ThermoPredict-AI: Predicting a Combined Cycle Power Plant's Output", author: "ThermoPredict-AI")
+#set document(title: "ThermoPredict-AI: Predicting a Combined Cycle Power Plant's Output", author: "ThermoPredict-AI",
+              date: datetime(year: 2026, month: 12, day: 10))   // fixed, so rebuilds give identical PDFs
 #set page(paper: "a4", margin: (x: 2.2cm, y: 2.4cm), numbering: "1")
 #set text(font: ("Libertinus Serif", "New Computer Modern"), size: 10.5pt, lang: "en")
 #set par(justify: true, leading: 0.62em)
