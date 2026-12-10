@@ -1287,3 +1287,48 @@ The Step 5.2 request checks (`check_api.py`) give output identical to E22 with t
 4. **XGBoost goes flat before the edge**, from about AT 4 °C and RH 34 %, because few training rows lie in those tails and no split was made there. A min–max flag doesn't catch this sparse region inside the range.
 5. **Limitation of the flag:** it checks each input on its own (a box). It can't see combinations that never occurred together, such as a hot day with a very low exhaust vacuum (AT and V are correlated at +0.84), while each value is individually in range. A joint check, such as the distance to the nearest training rows, would catch those. It isn't built.
 6. Inside the training range, the one-input slices show XGBoost's step-function shape: jagged, with narrow dips such as about 8 MW near AP 1,023 mbar. The network average is smooth. Slices through the medians show only one line through four-dimensional space, so they illustrate shape, not accuracy.
+
+## E24 — Batch predictions and speed (Step 5.4)
+
+**Script:** `scripts/api_performance.py` (under a minute) · **App change:** `POST /predict/batch`, which takes `{rows: [{AT, V, AP, RH}, …], model?}` (1 to 10,000 rows, each validated exactly like `/predict`) and returns one `{PE_MW, in_training_range, out_of_range}` per row, in order, plus `n_out_of_range`. The model is called **once** on all rows. · Validation rows only; **the test set is not touched.**
+
+**Setup:** the real API (uvicorn, one worker) in a separate process on a free localhost port, with requests sent by an `httpx` client (keep-alive) from the script. Timings are therefore **end to end** from the client's side: JSON encoding, HTTP over localhost, validation, the model and the response. The machine is an Apple arm64 laptop with 12 CPUs, macOS 15.6.1 and Python 3.12.16. Requests were sent **one at a time**, with no concurrency. The server was ready 1.3 s after launch.
+
+**1. The batch endpoint, all 1,435 validation rows**
+
+| Model | Max \|API − direct\| | Val RMSE via API | Logged (E21) | Rows flagged | Batch vs one row at a time |
+|---|---|---|---|---|---|
+| linear | 5.7 × 10⁻¹⁴ MW | 4.7388 | 4.7388 | 3 | 5.7 × 10⁻¹⁴ MW |
+| xgboost | 0 | 3.4219 | 3.4219 | 3 | 0 |
+| network_ensemble | 0 | 3.9527 | 3.9527 | 3 | 1.7 × 10⁻¹³ MW |
+
+The API reproduces every logged validation score and flags the same 3 rows as E23. Bad batches get a 422 that names the row and the field. For example, if row 5 has RH = 120, the error is located at `rows.5.RH`. An empty list, 10,001 rows and a missing `rows` field are also rejected with 422.
+
+**Why the linear model differs by 5.7 × 10⁻¹⁴:** the JSON round trip is exact (checked: the inputs are bit-identical). The difference comes from **memory layout**. pandas' `to_numpy()` returns a column-major array, while the API builds a row-major one. NumPy's matrix–vector product takes a different code path for each, adding the four terms in a different order. Converting the pandas array to row-major (`np.ascontiguousarray`) gives exactly 0. This is the same kind of last-digit effect as E21. The network's 1.7 × 10⁻¹³ (batch vs one row) is the same effect, from matrix–matrix vs vector–matrix products.
+
+**2. Prediction S3: one-row `/predict`, 100 requests per model after 10 warm-up requests (ms)**
+
+| Model | Median | 95th percentile | Max | Model alone (median) |
+|---|---|---|---|---|
+| linear | 0.71 | 2.23 | 5.32 | 0.001 |
+| xgboost | **1.75** | 2.74 | 3.54 | 0.448 |
+| network_ensemble | 0.67 | 2.50 | 4.44 | 0.038 |
+
+**S3 confirmed:** the median XGBoost request takes 1.75 ms, about 11 times under the 20 ms limit. Even the slowest of the 300 requests (5.3 ms) is well inside.
+
+**3. Prediction S4: `/predict/batch` with 1,435 rows, 10 requests per model after 1 warm-up (ms)**
+
+| Model | Median | Max | Per row | Model alone (median) |
+|---|---|---|---|---|
+| linear | 5.4 | 5.8 | 0.004 | 0.00 |
+| xgboost | 11.8 | 13.3 | 0.008 | 5.26 |
+| network_ensemble | 11.9 | 15.3 | 0.008 | 3.78 |
+
+**S4 confirmed:** the slowest batch (15.3 ms) is about 65 times under the 1 s limit.
+
+**Findings**
+1. **Both speed predictions held, with very wide margins.** S3 and S4 were conservative guesses, since the models are small: 2,306 shallow trees, or five 64 × 64 networks.
+2. **For one row, the model is a small part of the time.** XGBoost spends about 0.45 ms of 1.75 ms in the model; the rest is HTTP, JSON and validation. For the linear model and the networks, the model takes under 0.04 ms, so the request is almost all overhead. This is why the three models take similar times per request despite very different costs.
+3. **Batching is about 100–200 times cheaper per row:** 0.004–0.008 ms per row in a batch, against 0.7–1.75 ms per one-row request. A client scoring many rows should use `/predict/batch`.
+4. **In a batch, about half the time is outside the model:** JSON parsing, validating 1,435 rows and building 1,435 response objects. That's about 5–8 ms, roughly the same for all three models.
+5. **Limitations:** one machine, localhost (no network latency), one worker, and requests sent one at a time. Throughput under concurrent load wasn't measured. The numbers show the API isn't a bottleneck for this use; they aren't a capacity plan.

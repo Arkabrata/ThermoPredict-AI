@@ -4,6 +4,7 @@ Endpoints
   GET  /health    is the service up, and which artefacts did it load?
   GET  /models    the served models, their settings and their CV / validation scores
   POST /predict   predict PE (MW) for one set of inputs
+  POST /predict/batch   the same for up to 10,000 rows in one request
 
 Run from the project root:
     uvicorn thermopredict.api:app --app-dir src
@@ -75,7 +76,8 @@ def number(description, **limits):
 # Physical limits: deliberately loose. They reject values no plant could see (which
 # also keeps every model's arithmetic finite), not merely unusual ones; inputs
 # outside the *training* range are allowed and are prediction S2's concern.
-class PredictRequest(BaseModel):
+class Inputs(BaseModel):
+    """One set of plant conditions."""
     model_config = ConfigDict(extra="forbid")       # a misspelt field is an error, not ignored
 
     AT: float = number("Ambient temperature, °C (Earth's records: −89 to 57)", ge=-90, le=60)
@@ -83,6 +85,19 @@ class PredictRequest(BaseModel):
     AP: float = number("Ambient pressure, mbar (about 600 at 4,000 m; sea-level record 1,084)",
                        ge=500, le=1100)
     RH: float = number("Relative humidity, % (sensor tolerance above 100)", ge=0, le=100.2)
+
+
+class PredictRequest(Inputs):
+    model: ModelName = "xgboost"
+
+
+MAX_BATCH = 10_000                 # rows per batch request: bounds memory and time per request
+
+
+class BatchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    rows: list[Inputs] = Field(..., min_length=1, max_length=MAX_BATCH)
     model: ModelName = "xgboost"
 
 
@@ -101,6 +116,19 @@ class PredictResponse(BaseModel):
                                                 "of the training data (inclusive)")
     out_of_range: list[OutOfRange] = Field(description="Inputs outside the training range; the "
                                                        "prediction is an extrapolation for these")
+
+
+class BatchPrediction(BaseModel):
+    PE_MW: float
+    in_training_range: bool
+    out_of_range: list[OutOfRange]
+
+
+class BatchResponse(BaseModel):
+    model: ModelName
+    n_rows: int
+    n_out_of_range: int = Field(description="Rows with at least one input outside the training range")
+    predictions: list[BatchPrediction] = Field(description="One per input row, in the same order")
 
 
 def out_of_range(inputs, training_range):
@@ -142,3 +170,17 @@ def predict(req: PredictRequest):
     flags = out_of_range(inputs, STATE["meta"]["training_range"])
     return {"model": req.model, "PE_MW": pe, "inputs": inputs,
             "in_training_range": not flags, "out_of_range": flags}
+
+
+@app.post("/predict/batch", response_model=BatchResponse)
+def predict_batch(req: BatchRequest):
+    """Many rows, one model, one call to the model (vectorised)."""
+    X = np.array([[getattr(r, f) for f in FEATURES] for r in req.rows])
+    pe = STATE["models"][req.model].predict(X)
+    rng = STATE["meta"]["training_range"]
+    preds = []
+    for x, y in zip(X, pe):
+        flags = out_of_range(dict(zip(FEATURES, map(float, x))), rng)
+        preds.append({"PE_MW": float(y), "in_training_range": not flags, "out_of_range": flags})
+    return {"model": req.model, "n_rows": len(preds),
+            "n_out_of_range": sum(not p["in_training_range"] for p in preds), "predictions": preds}

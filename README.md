@@ -34,7 +34,7 @@ ThermoPredict-AI/
 ├── src/
 │   └── thermopredict/
 │       ├── serving.py  # Loads saved models and predicts (used by the API)
-│       └── api.py      # FastAPI app: /health, /models, /predict
+│       └── api.py      # FastAPI app: /health, /models, /predict, /predict/batch
 └── scripts/
     ├── download_dataset.py   # Fetches the UCI dataset → data/raw/ccpp.csv
     ├── inspect_dataset.py    # Read-only validation of the raw data
@@ -58,7 +58,8 @@ ThermoPredict-AI/
     ├── pytorch_network.py    # The same network in PyTorch, checked against NumPy
     ├── train_final_models.py # Trains and saves the models the API serves
     ├── check_api.py          # Sends valid and invalid requests to the API
-    └── extrapolation.py      # Models outside the training range; the out-of-range flag
+    ├── extrapolation.py      # Models outside the training range; the out-of-range flag
+    └── api_performance.py    # Batch endpoint and latency, against a real server
 ```
 
 ## Getting started
@@ -90,6 +91,7 @@ python scripts/pytorch_network.py    # PyTorch version + gradient check (~17 min
 python scripts/train_final_models.py # train + save served models → artifacts/ (~1 min)
 python scripts/check_api.py          # request checks against the API (seconds)
 python scripts/extrapolation.py      # outside the training range (seconds)
+python scripts/api_performance.py    # batch + latency on a real server (< 1 min)
 ```
 
 Serve the models (after `train_final_models.py`), then open http://127.0.0.1:8000/docs:
@@ -131,6 +133,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Train, save and reload the served models (linear, XGBoost, network average)
   - [x] FastAPI app with input validation: `/health`, `/models`, `/predict`
   - [x] Out-of-range flag on every prediction (inputs outside the training min–max)
+  - [x] Batch predictions (`/predict/batch`, up to 10,000 rows) and latency measured
 - [ ] **Phase 6 — Frontend:** React/TypeScript scientific dashboard
 - [ ] **Phase 7 — Technical report** and the single final test-set evaluation
 
