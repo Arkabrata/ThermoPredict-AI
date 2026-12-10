@@ -374,3 +374,82 @@ Phase 5 wraps the trained models in a FastAPI service. Its job is to serve **exa
 | S6 | The API **never reads the test set.** A test that runs the service while the test file is unavailable will pass. | The test set is reserved for the single final evaluation in Phase 7. |
 
 Each prediction will be marked as confirmed or refuted in the Phase 5 notes.
+
+---
+
+## Phase 5 — Backend
+
+**Code:** `src/thermopredict/` (`serving.py`, `api.py`) · **Scripts:** `train_final_models.py`, `check_api.py`, `extrapolation.py`, `api_performance.py` · **Tests:** `tests/` (61) · **Full results:** [experiment_log.md](experiment_log.md), E21–E25
+**Data:** the served models were fitted on the training set only (6,698 rows), with settings chosen in Phases 2–4. Validation was used only to check that serving reproduces the logged scores. **The test set has not been used**, and Step 5.5 shows the API can't use it.
+
+The goal was to serve **exactly** the models evaluated earlier, so most of the work was checking faithfulness and failure behaviour rather than accuracy.
+
+### What was built
+
+| Step | Piece | How it was checked |
+|---|---|---|
+| 5.1 | Train, save and reload the three served models; `metadata.json` with provenance | Reloaded predictions vs training-time predictions on all validation rows |
+| 5.2 | FastAPI app: `/health`, `/models`, `/predict`, strict input validation | 22 (then 28) valid and invalid requests; a real uvicorn server |
+| 5.3 | Out-of-range flag on every prediction | One-input sweeps over the whole accepted range (figure 21); flag cases through the API |
+| 5.4 | `/predict/batch` (1 to 10,000 rows) | Reproduces the logged validation scores; timed end to end on a real server |
+| 5.5 | pytest suite (61 tests), including three no-test-set checks | Four faults put in on purpose; each was caught |
+
+### Verdicts on predictions S1–S6 (recorded at the end of Phase 4)
+
+| # | Prediction | Result | Verdict |
+|---|---|---|---|
+| S1 | Reloaded models give the same predictions to within 10⁻⁶ MW; bit-identical for XGBoost and linear | XGBoost and the network average bit-identical; linear 1.1 × 10⁻¹³ MW (arithmetic order, not saving) | ✅ (bit-identical sub-claim wrong for linear) |
+| S2 | Outside the training range XGBoost goes flat, while the linear model and networks keep changing | XGBoost exactly constant beyond all 8 edges; linear keeps its slope; networks change but bend towards flat | ✅ with a nuance |
+| S3 | One XGBoost request under 20 ms (median of 100) | 1.75 ms (0.90 ms on the rerun) | ✅ |
+| S4 | A 1,435-row batch under 1 s for every model | Slowest of 30 batches: 15.3 ms | ✅ |
+| S5 | Invalid input gets a validation error, never a crash | First build: 3 of 22 requests crashed (500) and 1 returned `null`; after two fixes, 0 of 28 | ⚠️ Refuted as first built, confirmed after fixes |
+| S6 | The API never reads the test set | Source mentions no data file; an audit hook sees no file under `data/` opened; a copy with no `data/` serves identical predictions | ✅ |
+
+Five confirmed, one confirmed only after the first build failed it. **S5's first failure is the most useful result of the phase.** Validating each field wasn't enough. One crash came from the *error response itself* (FastAPI echoes the bad input, and NaN isn't valid JSON). Another came from a number valid in 64-bit but not in XGBoost's 32-bit. The speed predictions (S3, S4) were far too cautious: the margins were 11× and 65×.
+
+### Main findings
+
+1. **Serving can be checked to the last bit, and every difference had an explanation.** Retraining gives byte-identical model files. Every difference found (10⁻¹⁴ to 10⁻¹³ MW) came from the *order* of floating-point arithmetic: a different but equivalent formula (E21), a different memory layout (E24), or a batch vs one row. None came from saving, loading or JSON, which are exact.
+2. **Robust validation is about the error path and the libraries, not just the fields.** "Finite" isn't "safe": a finite input can overflow a model (the linear model gave −inf, which became `null`) or be refused by a library (XGBoost's float32). Loose physical limits on every input (rejecting the impossible, not the unusual) keep every model's arithmetic finite. **A silent `null` with status 200 is worse than a crash**, and only checking the response body, not just the status code, revealed it.
+3. **The three model families extrapolate in three different ways.** Trees are exactly flat beyond their last split. The linear model keeps its slope, reaching outputs the plant never produced (531 and 378 MW, against 420–496 MW in training). tanh networks keep changing but saturate towards flat. Just past the training range the models already disagree by over 20 MW, and the data can't say which is right. So the API **flags** extrapolation instead of choosing a behaviour.
+4. **Speed is not a constraint.** A one-row request takes about 1–2 ms, mostly HTTP, JSON and validation rather than the model. Batching makes each row 100–200 times cheaper.
+5. **"Never touches the test set" is now enforced by tests, not just a convention.** Three independent checks each catch a deliberately introduced data read. The audit hook has a blind spot: it can't see files opened by compiled code. Running from a folder with no data closes it.
+6. **The tests were themselves tested.** A suite that has never failed proves little. Four deliberate faults (including putting back the E22 crash) were each caught by the test written for them.
+
+### The served models
+
+| Model | CV RMSE | Val RMSE | Val MAE | Val R² | File | One-row request (median) |
+|---|---|---|---|---|---|---|
+| Linear, 4 inputs | 4.536 | 4.739 | 3.649 | 0.922 | 0.2 KB | 0.5–0.7 ms |
+| Network, 64 × 64 tanh, average of 5 | 3.678 | 3.953 | 2.688 | 0.946 | 186 KB | 0.6–0.7 ms |
+| **XGBoost** (the default) | **3.085** | **3.422** | **2.165** | **0.959** | 13 MB | 0.9–1.8 ms |
+
+(The latency ranges span the two runs; the test set hasn't been used, so these remain development scores.)
+
+### Limitations of Phase 5
+
+- **The out-of-range flag checks each input on its own.** It can't see combinations that never occurred together (AT and V are correlated at +0.84), and it doesn't see sparse regions inside the range. XGBoost already goes flat below about AT 4 °C.
+- **No uncertainty:** every prediction is a single number, with no interval. The 3 cold hours the models miss by 30–49 MW would look exactly as confident as any other.
+- **Not production-ready:** no authentication, no rate limiting, no logging or monitoring, one worker, and no container. Latency was measured on one machine over localhost, one request at a time; behaviour under concurrent load is unknown.
+- **No CORS configuration yet.** A browser page served from another origin (such as the Phase 6 dashboard's development server) can't call the API until it's allowed.
+- **No experiments endpoint:** `/models` gives the three served models' scores, but the full leaderboard (13+ models across Phases 2–4) exists only in the docs. Whether the dashboard needs it is an open decision.
+- **R2** (from Phase 4) is still untested.
+
+### Reproducibility
+
+For this summary, `train_final_models.py` was rerun from scratch. The three model files are **byte-identical** (SHA-256), and `metadata.json` is identical apart from its timestamp and commit. Rerunning `check_api.py`, `extrapolation.py` (figure 21 byte-identical) and the correctness part of `api_performance.py` gives output identical to E22–E24; only `/health`'s build time differs. The test suite passes (61). Timings differ between runs (XGBoost's median single request: 1.75 ms, then 0.90 ms); both runs are far inside S3 and S4.
+
+### Predictions for Phase 6 (recorded before any dashboard code is written)
+
+Phase 6 builds a React + TypeScript + Vite dashboard on top of this API. Its job is to show the served models **faithfully** (the same numbers, the same warnings) and make their behaviour explorable. Open decision: whether the dashboard should show the full Phase 2–4 leaderboard, which would need an endpoint (or a static file) for it.
+
+| # | Prediction | Basis |
+|---|---|---|
+| T1 | The first browser request from the Vite development server to the API **fails with a CORS error**, while the same request from Python succeeds. It works once the API allows the dashboard's origin, and only that origin. | A different port is a different origin; browsers enforce CORS, Python clients don't (Phase 5 limitation). |
+| T2 | A prediction parsed in the browser is the **same 64-bit number** the API sent: identical to the Python value, with differences appearing only through deliberate display rounding (2 decimals). | JSON numbers round-trip exactly between Python and JavaScript; both use IEEE 754 doubles. |
+| T3 | The dashboard shows the out-of-range warning **exactly** when the API flags it: on all the E23 cases (37.11 not flagged, 37.12 flagged, AT 45 with RH 15 flags both), with no warning for any in-range input. | The dashboard displays the API's flag rather than recomputing it. |
+| T4 | Types generated from the API's OpenAPI schema make a renamed response field (for example `PE_MW`) **fail the TypeScript build**, not fail silently in the browser. | FastAPI publishes its schema; generated types turn the contract into a compile-time check. |
+| T5 | A 200-point sweep of one input (figure 21 in the browser) through `/predict/batch` updates in **under 100 ms** from the browser's side, and the plotted values equal those in E23 exactly. | One 1,435-row batch took ≤ 15 ms end to end (E24); 200 rows is less. |
+| T6 | The built dashboard contains **no data file** and gets every number it shows (scores, training ranges, predictions) from the API. | Keeps one source of truth, and keeps the test set out of reach of the front end too. |
+
+Each prediction will be marked as confirmed or refuted in the Phase 6 notes.

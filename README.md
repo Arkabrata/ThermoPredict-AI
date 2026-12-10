@@ -136,7 +136,7 @@ Full problem definition, data decisions and limitations: [docs/problem_statement
   - [x] Network size by cross-validation; seed variation; overfitting test
   - [x] Early stopping and averaging networks
   - [x] PyTorch version, checked against the NumPy network
-- [ ] **Phase 5 — Backend:** FastAPI prediction and experiment APIs
+- [x] **Phase 5 — Backend:** FastAPI prediction API, tested (an experiments endpoint is an open decision for Phase 6)
   - [x] Train, save and reload the served models (linear, XGBoost, network average)
   - [x] FastAPI app with input validation: `/health`, `/models`, `/predict`
   - [x] Out-of-range flag on every prediction (inputs outside the training min–max)
